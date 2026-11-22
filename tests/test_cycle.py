@@ -203,13 +203,16 @@ def test_journal_en_ajout_seul_et_positions_secretes(monde):
         m.db.execute("DELETE FROM evenements")
 
 
-def test_masquage_garde_le_motif_visible(monde):
+def test_replier_un_message_ne_le_supprime_pas(monde):
     m = monde
     pid = proposition_ouverte(m)
     aid = s.publier_argument(m.db, m.ids["a"], pid, "Texte contraire à la charte", heures(1))
     s.masquer_argument(m.db, m.ids["e"], aid, "Attaque personnelle", heures(2))
     a = s.carte_arguments(m.db, m.ids["b"], pid)["arguments"][0]
-    assert a["masque"] and a["texte"] is None and a["motif_masque"] == "Attaque personnelle"
+    # Le message est replié avec son motif, mais son texte reste lisible : seul l'auteur peut le retirer.
+    assert a["masque"] and a["motif_masque"] == "Attaque personnelle" and a["texte"] == "Texte contraire à la charte"
+    s.lever_masquage(m.db, m.ids["e"], aid, heures(3))
+    assert not s.carte_arguments(m.db, m.ids["b"], pid)["arguments"][0]["masque"]
 
 
 def test_effacement_anonymise_et_garde_le_journal(monde):

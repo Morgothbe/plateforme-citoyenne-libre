@@ -149,14 +149,21 @@ async function ecranProposition(pid) {
   const actif = ["deliberation", "dernier_appel"].includes(p.statut), r = p.repartition, mp = p.ma_position ? p.ma_position.valeur : null;
   const btn = (v, t) => `<button class="${v} ${mp === v ? "actif" : ""}" onclick="position(${pid},'${v}')">${t}</button>`;
   const grp = c.regroupements_en_attente;
-  const carteArg = (a) => `<div class="carte arg ${a.camp}"><span class="pastille">${a.statut === "sans_reponse" ? "Sans réponse" : a.statut === "repondu" ? "Répondu" : "Réponse contestée"}</span>
+  const historique = (x) => x.historique.length ? `<details><summary class="doux">Modifié le ${dt(x.modifie_le)} — voir les versions précédentes</summary>${x.historique.map((v) => `<div class="rep"><span class="doux">${dt(v.date)}</span><pre>${h(v.texte)}</pre></div>`).join("")}</details>` : (x.modifie_le ? `<span class="doux">Modifié le ${dt(x.modifie_le)}</span>` : "");
+  const sien = (x, type) => x.auteur_id === moi.id && !x.supprime ? `<span class="ligne"><button class="petit sec" onclick="modifierMessage('${type}',${x.id})">Modifier</button><button class="petit sec" onclick="supprimerMessage('${type}',${x.id})">Supprimer</button></span>` : "";
+  window.TEXTES = window.TEXTES || {};
+  const garder = (type, x) => { if (!x.supprime) window.TEXTES[type + x.id] = x.texte; };
+  const carteArg = (a) => { garder("argument", a); a.reponses.forEach((x) => garder("reponse", x)); return `<div class="carte arg ${a.camp}"><span class="pastille">${a.supprime ? "Supprimé" : a.statut === "sans_reponse" ? "Sans réponse" : a.statut === "repondu" ? "Répondu" : "Réponse contestée"}</span>
     <div class="doux">${h(a.auteur)} · ${CAMPS[a.camp]} · ${dt(a.date)}</div>
-    ${a.masque ? `<p class="doux"><i>Message masqué — motif : ${h(a.motif_masque)}</i></p>` : `<pre>${h(a.texte)}</pre>`}
-    ${a.reponses.map((x) => `<div class="rep"><span class="doux">${h(x.auteur)}${x.contestee ? " · ne convainc pas l'auteur" : ""}</span><pre>${h(x.texte)}</pre>
-      ${x.contestee || a.auteur_id !== moi.id ? "" : ""}${a.auteur_id === moi.id ? `<button class="petit sec" onclick="contester(${x.id},${!x.contestee})">${x.contestee ? "Finalement, cela me convainc" : "Cette réponse ne me convainc pas"}</button>` : ""}</div>`).join("")}
-    ${a.masque ? "" : `<div class="ligne"><button class="petit sec" onclick="rallier(${a.id},${!a.je_me_suis_rallie})">${a.je_me_suis_rallie ? "Retirer mon ralliement" : "Je me rallie"}</button><span class="doux">${a.ralliements} ralliement(s)</span>
-      ${anim ? `<button class="petit sec" onclick="masquer(${a.id})">Masquer</button><button class="petit sec" onclick="regrouper(${a.id})">Regrouper avec…</button>` : ""}</div>
-      ${actif ? `<details><summary class="doux">Répondre</summary><textarea id="rep${a.id}"></textarea><button class="petit" onclick="repondre(${a.id})">Répondre</button></details>` : ""}`}</div>`;
+    ${a.supprime ? `<p class="doux"><i>Message supprimé par son auteur.</i></p>`
+      : a.masque ? `<details><summary class="doux">Message replié par un animateur — motif : ${h(a.motif_masque)}. Afficher quand même.</summary><pre>${h(a.texte)}</pre></details>${historique(a)}`
+      : `<pre>${h(a.texte)}</pre>${historique(a)}`}
+    ${a.reponses.map((x) => `<div class="rep"><span class="doux">${h(x.auteur)}${x.contestee && !x.supprime ? " · ne convainc pas l'auteur" : ""}</span>
+      ${x.supprime ? `<p class="doux"><i>Réponse supprimée par son auteur.</i></p>` : `<pre>${h(x.texte)}</pre>${historique(x)}`}
+      <div class="ligne">${sien(x, "reponse")}${!x.supprime && a.auteur_id === moi.id ? `<button class="petit sec" onclick="contester(${x.id},${!x.contestee})">${x.contestee ? "Finalement, cela me convainc" : "Cette réponse ne me convainc pas"}</button>` : ""}</div></div>`).join("")}
+    ${a.supprime ? "" : `<div class="ligne">${sien(a, "argument")}<button class="petit sec" onclick="rallier(${a.id},${!a.je_me_suis_rallie})">${a.je_me_suis_rallie ? "Retirer mon ralliement" : "Je me rallie"}</button><span class="doux">${a.ralliements} ralliement(s)</span>
+      ${anim ? (a.masque ? `<button class="petit sec" onclick="retablir(${a.id})">Rétablir</button>` : `<button class="petit sec" onclick="masquer(${a.id})">Replier (charte)</button>`) + `<button class="petit sec" onclick="regrouper(${a.id})">Regrouper avec…</button>` : ""}</div>
+      ${actif && !a.masque ? `<details><summary class="doux">Répondre</summary><textarea id="rep${a.id}"></textarea><button class="petit" onclick="repondre(${a.id})">Répondre</button></details>` : ""}`}</div>`; };
   const colonne = (camp) => `<div><h3>${CAMPS[camp]}</h3>${c.arguments.filter((a) => a.camp === camp).map(carteArg).join("") || `<p class="doux">Aucun argument.</p>`}</div>`;
   const neutres = c.arguments.filter((a) => a.camp === "neutre");
   const mesDossiers = p.mes_dossiers.map((id) => `<a class="bouton" href="#/dossier/${id}">Voir mon dossier de clarification</a>`).join(" ");
@@ -211,7 +218,11 @@ window.versionNouvelle = A((pid) => api("POST", `/propositions/${pid}/versions`,
 window.publier = A((pid) => api("POST", `/propositions/${pid}/publication`, { type_probleme: null }));
 window.qualifier = A((pid) => api("PUT", `/propositions/${pid}/qualification`, { type_probleme: val("typ") }));
 window.retirer = A((pid) => confirm("Retirer cette proposition ?") ? api("POST", `/propositions/${pid}/retrait`) : null);
-window.masquer = A((aid) => { const m = prompt("Motif du masquage (visible de tous) :"); return m ? api("POST", `/arguments/${aid}/masquage`, { motif: m }) : null; });
+window.masquer = A((aid) => { const m = prompt("Motif du repli (visible de tous). Le texte reste lisible : seul son auteur peut le supprimer."); return m ? api("POST", `/arguments/${aid}/masquage`, { motif: m }) : null; });
+window.retablir = A((aid) => api("DELETE", `/arguments/${aid}/masquage`));
+const CHEMIN = { argument: "arguments", reponse: "reponses" };
+window.modifierMessage = A((type, id) => { const t = prompt("Modifier votre message. L'ancien texte restera lisible dans l'historique.", (window.TEXTES || {})[type + id] || ""); return t === null ? null : api("PUT", `/${CHEMIN[type]}/${id}`, { texte: t }); });
+window.supprimerMessage = A((type, id) => confirm("Supprimer définitivement ce message ? Son texte et son historique seront effacés ; une mention « supprimé par son auteur » restera.") ? api("DELETE", `/${CHEMIN[type]}/${id}`) : null);
 window.regrouper = A((aid) => { const d = prompt("Numéro de l'argument dans lequel regrouper celui-ci :"); return d ? api("POST", `/arguments/${aid}/regroupement`, { dans: Number(d) }) : null; });
 window.accordGrp = A((gid) => api("POST", `/regroupements/${gid}/accord`));
 

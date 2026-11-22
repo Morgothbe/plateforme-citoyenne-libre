@@ -46,11 +46,16 @@ CREATE TABLE IF NOT EXISTS essentiel (tour_id INTEGER NOT NULL, membre_id INTEGE
 CREATE TABLE IF NOT EXISTS arguments (
   id INTEGER PRIMARY KEY, proposition_id INTEGER NOT NULL, auteur_id INTEGER NOT NULL, camp TEXT NOT NULL,
   texte TEXT NOT NULL, masque INTEGER NOT NULL DEFAULT 0, motif_masque TEXT, regroupe_dans INTEGER,
-  tour_id INTEGER, date TEXT NOT NULL
+  tour_id INTEGER, date TEXT NOT NULL, supprime INTEGER NOT NULL DEFAULT 0, modifie_le TEXT
 );
 CREATE TABLE IF NOT EXISTS reponses (
   id INTEGER PRIMARY KEY, argument_id INTEGER NOT NULL, auteur_id INTEGER NOT NULL, texte TEXT NOT NULL,
-  contestee INTEGER NOT NULL DEFAULT 0, date TEXT NOT NULL
+  contestee INTEGER NOT NULL DEFAULT 0, date TEXT NOT NULL, supprime INTEGER NOT NULL DEFAULT 0, modifie_le TEXT
+);
+-- Anciennes versions d'un message modifié par son auteur. Elles restent lisibles de tous, pour que les réponses
+-- gardent leur sens ; elles sont effacées si l'auteur supprime son message.
+CREATE TABLE IF NOT EXISTS historique_textes (
+  id INTEGER PRIMARY KEY, type TEXT NOT NULL, cible_id INTEGER NOT NULL, texte TEXT NOT NULL, date TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS ralliements (argument_id INTEGER NOT NULL, membre_id INTEGER NOT NULL, PRIMARY KEY (argument_id, membre_id));
 CREATE TABLE IF NOT EXISTS regroupements (
@@ -98,10 +103,16 @@ def connect(path=None):
 def init(path=None):
     conn = connect(path)
     conn.executescript(SCHEMA)
-    # Bases créées avant l'annuaire : on ajoute les colonnes manquantes.
-    colonnes = {r["name"] for r in conn.execute("PRAGMA table_info(espaces)")}
-    for nom, defn in (("description", "TEXT NOT NULL DEFAULT ''"), ("themes", "TEXT NOT NULL DEFAULT ''"), ("ouvert_aux_liens", "INTEGER NOT NULL DEFAULT 0")):
-        if nom not in colonnes:
-            conn.execute(f"ALTER TABLE espaces ADD COLUMN {nom} {defn}")
+    # Bases créées avant l'annuaire ou avant la modification des propos : on ajoute les colonnes manquantes.
+    ajouts = {
+        "espaces": (("description", "TEXT NOT NULL DEFAULT ''"), ("themes", "TEXT NOT NULL DEFAULT ''"), ("ouvert_aux_liens", "INTEGER NOT NULL DEFAULT 0")),
+        "arguments": (("supprime", "INTEGER NOT NULL DEFAULT 0"), ("modifie_le", "TEXT")),
+        "reponses": (("supprime", "INTEGER NOT NULL DEFAULT 0"), ("modifie_le", "TEXT")),
+    }
+    for table, colonnes_voulues in ajouts.items():
+        colonnes = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
+        for nom, defn in colonnes_voulues:
+            if nom not in colonnes:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {nom} {defn}")
     conn.commit()
     conn.close()

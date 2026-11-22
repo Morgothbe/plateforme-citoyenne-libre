@@ -322,6 +322,30 @@ def repondre(aid: int, b: Texte, m=Depends(moi), db=Depends(get_db)):
     return {"id": s.repondre(db, m["id"], aid, b.texte, maintenant())}
 
 
+@app.put("/arguments/{aid}", tags=["responsabilité des propos"], summary="Modifier son argument (auteur seul ; l'ancien texte reste dans l'historique)")
+def modifier_argument(aid: int, b: Texte, m=Depends(moi), db=Depends(get_db)):
+    s.modifier_argument(db, m["id"], aid, b.texte, maintenant())
+    return {"ok": True}
+
+
+@app.delete("/arguments/{aid}", tags=["responsabilité des propos"], summary="Supprimer son argument (auteur seul)")
+def supprimer_argument(aid: int, m=Depends(moi), db=Depends(get_db)):
+    s.supprimer_argument(db, m["id"], aid, maintenant())
+    return {"ok": True}
+
+
+@app.put("/reponses/{rid}", tags=["responsabilité des propos"], summary="Modifier sa réponse (auteur seul)")
+def modifier_reponse(rid: int, b: Texte, m=Depends(moi), db=Depends(get_db)):
+    s.modifier_reponse(db, m["id"], rid, b.texte, maintenant())
+    return {"ok": True}
+
+
+@app.delete("/reponses/{rid}", tags=["responsabilité des propos"], summary="Supprimer sa réponse (auteur seul)")
+def supprimer_reponse(rid: int, m=Depends(moi), db=Depends(get_db)):
+    s.supprimer_reponse(db, m["id"], rid, maintenant())
+    return {"ok": True}
+
+
 @app.put("/reponses/{rid}/contestation", tags=["arguments"], summary="L'auteur indique que la réponse ne le convainc pas")
 def contestation(rid: int, b: Contestation, m=Depends(moi), db=Depends(get_db)):
     s.contester_reponse(db, m["id"], rid, b.contestee, maintenant())
@@ -345,9 +369,15 @@ def accord(gid: int, m=Depends(moi), db=Depends(get_db)):
     return {"ok": True}
 
 
-@app.post("/arguments/{aid}/masquage", tags=["animation"], summary="Masquer un message contraire à la charte (motif visible)")
+@app.post("/arguments/{aid}/masquage", tags=["animation"], summary="Replier un message contraire à la charte (motif visible ; le texte reste lisible)")
 def masquage(aid: int, b: Motif, m=Depends(moi), db=Depends(get_db)):
     s.masquer_argument(db, m["id"], aid, b.motif, maintenant())
+    return {"ok": True}
+
+
+@app.delete("/arguments/{aid}/masquage", tags=["animation"], summary="Rétablir un message replié (animateur)")
+def retablir(aid: int, m=Depends(moi), db=Depends(get_db)):
+    s.lever_masquage(db, m["id"], aid, maintenant())
     return {"ok": True}
 
 

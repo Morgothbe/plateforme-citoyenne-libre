@@ -596,8 +596,10 @@ def repondre(db, membre_id, argument_id, texte, now):
         raise introuvable("Argument")
     prop = proposition_de(db, a["proposition_id"])
     exiger_membre(db, prop["espace_id"], membre_id)
+    if a["supprime"]:
+        raise RegleError("Ce message a été supprimé par son auteur.")
     if a["masque"]:
-        raise RegleError("Cet argument est masqué.")
+        raise RegleError("Cet argument est replié par un animateur : on ne peut plus y répondre.")
     if prop["statut"] not in ("deliberation", "dernier_appel"):
         raise RegleError("On répond aux arguments pendant la délibération ou le dernier appel.")
     texte = (texte or "").strip()
@@ -625,6 +627,8 @@ def rallier(db, membre_id, argument_id, actif, now):
         raise introuvable("Argument")
     prop = proposition_de(db, a["proposition_id"])
     exiger_membre(db, prop["espace_id"], membre_id)
+    if a["supprime"]:
+        raise RegleError("Ce message a été supprimé par son auteur.")
     if a["auteur_id"] == membre_id:
         raise RegleError("Vous êtes déjà l'auteur de cet argument.")
     if actif:
@@ -639,10 +643,10 @@ def masquer_argument(db, membre_id, argument_id, motif, now):
     if not a:
         raise introuvable("Argument")
     prop = proposition_de(db, a["proposition_id"])
-    exiger_role(db, prop["espace_id"], membre_id, "animateur", "Seul un animateur peut masquer un message contraire à la charte.")
+    exiger_role(db, prop["espace_id"], membre_id, "animateur", "Seul un animateur peut replier un message contraire à la charte.")
     motif = (motif or "").strip()
     if not motif:
-        raise RegleError("Le motif du masquage est obligatoire : il reste visible de tous.", 422)
+        raise RegleError("Le motif du repli est obligatoire : il reste visible de tous.", 422)
     db.execute("UPDATE arguments SET masque=1, motif_masque=? WHERE id=?", (motif, argument_id))
     journaliser(db, prop["espace_id"], prop["id"], "argument_masque", membre_id, cible=str(argument_id), donnees={"motif": motif}, now=now)
 
@@ -684,6 +688,87 @@ def accord_regroupement(db, membre_id, regroupement_id, now):
         journaliser(db, prop["espace_id"], prop["id"], "regroupement_applique", cible=str(regroupement_id), now=now)
 
 
+# ---------------------------------------------------------------- responsabilité des propos
+#
+# Seul l'auteur d'un message peut le modifier ou le supprimer : ni un animateur, ni un administrateur.
+# - Modifier : l'ancien texte reste lisible dans l'historique (les réponses gardent leur sens) et le journal le note.
+# - Supprimer : le texte et son historique sont effacés ; une mention « supprimé par son auteur » demeure, avec son nom.
+# - Un animateur peut seulement replier un message contraire à la charte (motif visible) : le texte reste lisible.
+
+REGLE_AUTEUR = "Seul l'auteur d'un message peut le modifier ou le supprimer : chacun est responsable de ses propos."
+
+
+def _message_de_auteur(db, table, mid, membre_id):
+    m = db.execute(f"SELECT * FROM {table} WHERE id=?", (mid,)).fetchone()
+    if not m:
+        raise introuvable("Message")
+    if m["auteur_id"] != membre_id:
+        raise refus(REGLE_AUTEUR)
+    if m["supprime"]:
+        raise RegleError("Ce message est déjà supprimé.")
+    pid = m["proposition_id"] if table == "arguments" else db.execute("SELECT proposition_id FROM arguments WHERE id=?", (m["argument_id"],)).fetchone()["proposition_id"]
+    prop = proposition_de(db, pid)
+    exiger_membre(db, prop["espace_id"], membre_id)
+    return m, prop
+
+
+def _modifier(db, table, type_, membre_id, mid, texte, now):
+    m, prop = _message_de_auteur(db, table, mid, membre_id)
+    texte = (texte or "").strip()
+    if not texte:
+        raise RegleError("Un message ne peut pas être vide ; pour le retirer, supprimez-le.", 422)
+    if texte == m["texte"]:
+        return
+    db.execute("INSERT INTO historique_textes (type, cible_id, texte, date) VALUES (?,?,?,?)", (type_, mid, m["texte"], m["modifie_le"] or m["date"]))
+    db.execute(f"UPDATE {table} SET texte=?, modifie_le=? WHERE id=?", (texte, iso(now), mid))
+    journaliser(db, prop["espace_id"], prop["id"], f"{type_}_modifie", membre_id, cible=str(mid), now=now)
+
+
+def _supprimer(db, table, type_, membre_id, mid, now):
+    m, prop = _message_de_auteur(db, table, mid, membre_id)
+    db.execute(f"UPDATE {table} SET texte='', supprime=1 WHERE id=?", (mid,))
+    db.execute("DELETE FROM historique_textes WHERE type=? AND cible_id=?", (type_, mid))
+    journaliser(db, prop["espace_id"], prop["id"], f"{type_}_supprime", membre_id, cible=str(mid), now=now)
+
+
+def modifier_argument(db, membre_id, aid, texte, now):
+    _modifier(db, "arguments", "argument", membre_id, aid, texte, now)
+
+
+def supprimer_argument(db, membre_id, aid, now):
+    _supprimer(db, "arguments", "argument", membre_id, aid, now)
+
+
+def modifier_reponse(db, membre_id, rid, texte, now):
+    _modifier(db, "reponses", "reponse", membre_id, rid, texte, now)
+
+
+def supprimer_reponse(db, membre_id, rid, now):
+    _supprimer(db, "reponses", "reponse", membre_id, rid, now)
+
+
+def _historique(db, type_, mid):
+    return [{"texte": h["texte"], "date": h["date"]} for h in db.execute("SELECT texte, date FROM historique_textes WHERE type=? AND cible_id=? ORDER BY id", (type_, mid))]
+
+
+def lever_masquage(db, membre_id, argument_id, now):
+    a = db.execute("SELECT * FROM arguments WHERE id=?", (argument_id,)).fetchone()
+    if not a or not a["masque"]:
+        raise introuvable("Argument replié")
+    prop = proposition_de(db, a["proposition_id"])
+    exiger_role(db, prop["espace_id"], membre_id, "animateur", "Seul un animateur peut rétablir un message replié.")
+    db.execute("UPDATE arguments SET masque=0, motif_masque=NULL WHERE id=?", (argument_id,))
+    journaliser(db, prop["espace_id"], prop["id"], "argument_retabli", membre_id, cible=str(argument_id), now=now)
+
+
+def _motif_frein(db, f):
+    """Motif d'un frein. Pour un frein « argument », c'est le texte de l'argument : il appartient à son auteur."""
+    if f["type"] == "argument" and f["argument_id"]:
+        a = db.execute("SELECT texte, supprime FROM arguments WHERE id=?", (f["argument_id"],)).fetchone()
+        return "(supprimé par son auteur)" if a["supprime"] else a["texte"]
+    return f["motif"]
+
+
 # ---------------------------------------------------------------- frein d'urgence
 
 def tirer_frein(db, membre_id, pid, type_, motif, now, texte_argument=None):
@@ -699,14 +784,14 @@ def tirer_frein(db, membre_id, pid, type_, motif, now, texte_argument=None):
         texte_argument = (texte_argument or motif).strip()
         if not texte_argument:
             raise RegleError("Un frein « argument » doit fournir l'argument à faire entendre.", 422)
-        motif = texte_argument
+        motif = ""  # le texte vit dans l'argument : seul son auteur peut le modifier ou le supprimer
     elif not motif:
         raise RegleError("Un frein « danger » ou « ressenti » doit décrire le danger ou le ressenti.", 422)
     statut = "en_attente" if type_ == "ressenti" else "effectif"
     cur = db.execute("INSERT INTO freins (proposition_id, auteur_id, type, motif, statut, date) VALUES (?,?,?,?,?,?)",
                      (pid, membre_id, type_, motif, statut, iso(now)))
     fid = cur.lastrowid
-    journaliser(db, prop["espace_id"], pid, "frein_tire", membre_id, cible=str(fid), donnees={"type": type_, "motif": motif, "statut": statut}, now=now)
+    journaliser(db, prop["espace_id"], pid, "frein_tire", membre_id, cible=str(fid), donnees={"type": type_, **({"motif": motif} if motif else {}), "statut": statut}, now=now)
     if type_ == "ressenti":
         courriel(db, ids_membres(db, prop["espace_id"]), f"Frein « ressenti » à soutenir : {prop['titre']}",
                  f"Il faut {esp['soutiens_ressenti']} soutien(s) pour qu'il prenne effet. {lien_site(f'#/proposition/{pid}')}", now)
@@ -868,16 +953,22 @@ def dossier(db, membre_id, cid):
 # ---------------------------------------------------------------- lectures
 
 def vue_argument(db, a, membre_id):
-    reps = [{"id": r["id"], "auteur": nom_membre(db, r["auteur_id"]), "texte": r["texte"], "contestee": bool(r["contestee"]), "date": r["date"]}
-            for r in db.execute("SELECT * FROM reponses WHERE argument_id=? ORDER BY id", (a["id"],))]
-    statut = "sans_reponse" if not reps else ("reponse_contestee" if any(r["contestee"] for r in reps) else "repondu")
+    reps = []
+    for r in db.execute("SELECT * FROM reponses WHERE argument_id=? ORDER BY id", (a["id"],)):
+        reps.append({"id": r["id"], "auteur": nom_membre(db, r["auteur_id"]), "auteur_id": r["auteur_id"], "texte": None if r["supprime"] else r["texte"],
+                     "supprime": bool(r["supprime"]), "modifie_le": r["modifie_le"], "historique": _historique(db, "reponse", r["id"]) if r["modifie_le"] and not r["supprime"] else [],
+                     "contestee": bool(r["contestee"]), "date": r["date"]})
+    vivantes = [r for r in reps if not r["supprime"]]
+    statut = "sans_reponse" if not vivantes else ("reponse_contestee" if any(r["contestee"] for r in vivantes) else "repondu")
     ids = [a["id"]] + [r["id"] for r in db.execute("SELECT id FROM arguments WHERE regroupe_dans=?", (a["id"],))]
     marks = ",".join("?" * len(ids))
     ralliés = {r["membre_id"] for r in db.execute(f"SELECT membre_id FROM ralliements WHERE argument_id IN ({marks})", ids)}
     return {
         "id": a["id"], "auteur": nom_membre(db, a["auteur_id"]), "auteur_id": a["auteur_id"], "camp": a["camp"],
-        "texte": None if a["masque"] else a["texte"], "masque": bool(a["masque"]), "motif_masque": a["motif_masque"],
-        "statut": statut, "reponses": reps if not a["masque"] else [], "ralliements": len(ralliés), "je_me_suis_rallie": membre_id in ralliés,
+        "texte": None if a["supprime"] else a["texte"], "supprime": bool(a["supprime"]),
+        "modifie_le": a["modifie_le"], "historique": _historique(db, "argument", a["id"]) if a["modifie_le"] and not a["supprime"] else [],
+        "masque": bool(a["masque"]), "motif_masque": a["motif_masque"],
+        "statut": statut, "reponses": reps, "ralliements": len(ralliés), "je_me_suis_rallie": membre_id in ralliés,
         "regroupe_dans": a["regroupe_dans"], "date": a["date"],
     }
 
@@ -914,7 +1005,7 @@ def vue_proposition(db, membre_id, pid):
     freins = []
     for f in db.execute("SELECT * FROM freins WHERE proposition_id=? ORDER BY id", (pid,)):
         s = db.execute("SELECT COUNT(*) c FROM soutiens WHERE frein_id=?", (f["id"],)).fetchone()["c"]
-        freins.append({"id": f["id"], "type": f["type"], "auteur": nom_membre(db, f["auteur_id"]), "motif": f["motif"], "statut": f["statut"],
+        freins.append({"id": f["id"], "type": f["type"], "auteur": nom_membre(db, f["auteur_id"]), "motif": _motif_frein(db, f), "statut": f["statut"],
                        "soutiens": s, "soutiens_requis": esp["soutiens_ressenti"], "je_soutiens": bool(db.execute("SELECT 1 FROM soutiens WHERE frein_id=? AND membre_id=?", (f["id"], membre_id)).fetchone()),
                        "suite": f["suite"], "date": f["date"]})
     mes_dossiers = [c["id"] for c in db.execute("SELECT id FROM clarifications WHERE proposition_id=? AND membre_id=?", (pid, membre_id))]
