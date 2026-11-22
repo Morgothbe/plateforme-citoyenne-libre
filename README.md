@@ -1,8 +1,8 @@
 # Plateforme Citoyenne Libre
 
-Une plateforme citoyenne open source pour centraliser les réflexions et les décisions d'un groupe, avec une base simple et une modulation qui permet à chacun de créer ses propres espaces de réflexion et de prise de décision.
+Une plateforme citoyenne à code source ouvert (usage non commercial libre) pour centraliser les réflexions et les décisions d'un groupe, avec une base simple et une modulation qui permet à chacun de créer ses propres espaces de réflexion et de prise de décision.
 
-> Statut : **v1 (pilote)** — le cœur du cycle fonctionne ; la licence reste à choisir.
+> Statut : **v1 (pilote)** — le cœur du cycle fonctionne.
 
 ## Principes
 
@@ -83,8 +83,12 @@ Voir la section « Questions à trancher » de la spécification : quorum pour l
 
 ## Contribuer
 
-Tout le monde peut participer à l'élaboration du projet : ouvrez une *issue* pour discuter d'une idée, d'un argument ou d'une critique.
+Tout le monde peut participer à l'élaboration du projet : ouvrez une *issue* pour discuter d'une idée, d'un argument ou d'une critique. Voir [CONTRIBUTING.md](CONTRIBUTING.md), qui contient aussi l'accord de contribution.
 
 ## Licence
 
-À définir.
+[PolyForm Noncommercial 1.0.0](LICENSE) : **usage non commercial libre, usage commercial non accordé pour l'instant** (il reste à décider).
+
+- Libre pour tout usage non commercial : recherche, étude, projets personnels, et usage par une association caritative, un établissement d'enseignement, un organisme public ou de recherche, de santé ou de sécurité publique, de protection de l'environnement, ou une institution publique. On peut lire le code, le modifier et le redistribuer à ces fins.
+- L'usage commercial n'est pas accordé. Le titulaire du projet reste libre d'accorder d'autres licences plus tard, y compris commerciales.
+- C'est une licence « à code source disponible », pas une licence *open source* au sens de l'Open Source Initiative, qui n'autorise pas d'exclure l'usage commercial. Si le projet devait un jour devenir open source (par exemple sous AGPL-3.0), ce serait possible parce que les contributions sont soumises à l'accord de contribution.
