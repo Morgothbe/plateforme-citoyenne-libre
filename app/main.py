@@ -105,6 +105,9 @@ class Parametres(BaseModel):
     quorum_pct: Optional[float] = None
     dernier_appel_h: Optional[float] = None
     soutiens_ressenti: Optional[int] = None
+    description: Optional[str] = None
+    themes: Optional[str] = Field(None, description="thèmes séparés par des virgules")
+    ouvert_aux_liens: Optional[bool] = Field(None, description="apparaître dans l'annuaire et accepter les demandes de lien")
 
 class NouvelleProposition(BaseModel):
     titre: str
@@ -148,6 +151,13 @@ class Note(BaseModel):
 
 class Suite(BaseModel):
     suite: str
+
+class DemandeLiaison(BaseModel):
+    cible_id: int
+    message: str = ""
+
+class ReponseLiaison(BaseModel):
+    accepter: bool
 
 
 def maintenant():
@@ -387,6 +397,40 @@ def constat(cid: int, b: Motif, m=Depends(moi), db=Depends(get_db)):
 @app.post("/clarifications/{cid}/cloture", tags=["clarification"], summary="Clore le dossier sans constat (animateur)")
 def cloture(cid: int, m=Depends(moi), db=Depends(get_db)):
     s.clore_clarification(db, m["id"], cid, maintenant())
+    return {"ok": True}
+
+
+# ----------------------------------------------------------------- groupes liés
+
+@app.get("/annuaire", tags=["groupes liés"], summary="Trouver les groupes qui souhaitent se lier (inscription volontaire)")
+def annuaire(espace_id: Optional[int] = None, q: Optional[str] = None, theme: Optional[str] = None, m=Depends(moi), db=Depends(get_db)):
+    return s.annuaire(db, m["id"], espace_id, q, theme)
+
+
+@app.get("/annuaire/themes", tags=["groupes liés"], summary="Thèmes de l'annuaire, du plus utilisé au moins utilisé")
+def themes(m=Depends(moi), db=Depends(get_db)):
+    return s.themes_annuaire(db)
+
+
+@app.get("/espaces/{eid}/liaisons", tags=["groupes liés"], summary="Groupes liés, demandes reçues et envoyées")
+def get_liaisons(eid: int, m=Depends(moi), db=Depends(get_db)):
+    return s.liaisons(db, m["id"], eid)
+
+
+@app.post("/espaces/{eid}/liaisons", tags=["groupes liés"], summary="Demander un lien à un groupe de l'annuaire (administrateur)")
+def demander_liaison(eid: int, b: DemandeLiaison, m=Depends(moi), db=Depends(get_db)):
+    return {"id": s.demander_liaison(db, m["id"], eid, b.cible_id, b.message, maintenant())}
+
+
+@app.post("/liaisons/{lid}/reponse", tags=["groupes liés"], summary="Accepter ou refuser une demande de lien (administrateur du groupe sollicité)")
+def repondre_liaison(lid: int, b: ReponseLiaison, m=Depends(moi), db=Depends(get_db)):
+    s.repondre_liaison(db, m["id"], lid, b.accepter, maintenant())
+    return {"ok": True}
+
+
+@app.delete("/liaisons/{lid}", tags=["groupes liés"], summary="Annuler une demande envoyée ou mettre fin à un lien (l'un ou l'autre groupe)")
+def rompre_liaison(lid: int, m=Depends(moi), db=Depends(get_db)):
+    s.rompre_liaison(db, m["id"], lid, maintenant())
     return {"ok": True}
 
 

@@ -276,7 +276,17 @@ def regler_parametres(db, admin_id, espace_id, p, now):
         db.execute("UPDATE espaces SET nom=? WHERE id=?", (p["nom"], espace_id))
     if p.get("charte") is not None:
         db.execute("UPDATE espaces SET charte=? WHERE id=?", (p["charte"], espace_id))
-    journaliser(db, espace_id, None, "parametres_changes", admin_id, donnees={k: v for k, v in p.items() if k != "charte" and v is not None}, now=now)
+    if p.get("description") is not None:
+        if len(p["description"]) > 500:
+            raise RegleError("La description d'un groupe fait 500 caractères au plus.", 422)
+        db.execute("UPDATE espaces SET description=? WHERE id=?", (p["description"].strip(), espace_id))
+    if p.get("themes") is not None:
+        db.execute("UPDATE espaces SET themes=? WHERE id=?", (normaliser_themes(p["themes"]), espace_id))
+    if p.get("ouvert_aux_liens") is not None:
+        if p["ouvert_aux_liens"] and not espace_de(db, espace_id)["description"].strip():
+            raise RegleError("Décrivez votre groupe avant de le rendre visible dans l'annuaire : les autres groupes ne verront que son nom, sa description et ses thèmes.", 422)
+        db.execute("UPDATE espaces SET ouvert_aux_liens=? WHERE id=?", (1 if p["ouvert_aux_liens"] else 0, espace_id))
+    journaliser(db, espace_id, None, "parametres_changes", admin_id, donnees={k: v for k, v in p.items() if k not in ("charte", "description") and v is not None}, now=now)
 
 
 # ---------------------------------------------------------------- positions, camps, tours
@@ -1010,3 +1020,159 @@ def evolution(db, membre_id, pid):
         rep = rules.repartition({m: x for (ver, m), x in etat.items() if ver == v})
         serie.append({"date": r["date"], "version": v, "accord": rep[ACCORD], "desaccord": rep[DESACCORD]})
     return serie
+
+
+# ---------------------------------------------------------------- annuaire et liaisons entre groupes
+#
+# Un groupe (espace) n'apparaît dans l'annuaire que s'il l'a décidé : « ouvert aux liens ». On n'y voit
+# que son nom, sa description, ses thèmes et le nombre de membres : jamais de noms de personnes.
+# Une liaison exige l'accord des administrateurs des deux groupes ; l'un ou l'autre peut y mettre fin.
+# Chaque étape est inscrite au journal des deux groupes, que tous leurs membres peuvent lire.
+
+def normaliser_themes(brut):
+    themes = []
+    for t in (brut or "").replace(";", ",").split(","):
+        t = " ".join(t.strip().lower().split())
+        if t and t not in themes:
+            themes.append(t)
+    if len(themes) > 8 or any(len(t) > 30 for t in themes):
+        raise RegleError("Huit thèmes au plus, de 30 caractères chacun.", 422)
+    return ",".join(themes)
+
+
+def _liaison_entre(db, a, b, statuts):
+    marks = ",".join("?" * len(statuts))
+    return db.execute(
+        f"SELECT * FROM liaisons WHERE statut IN ({marks}) AND ((espace_a=? AND espace_b=?) OR (espace_a=? AND espace_b=?)) ORDER BY id DESC LIMIT 1",
+        (*statuts, a, b, b, a)).fetchone()
+
+
+def _admins(db, espace_id):
+    return [r["membre_id"] for r in db.execute("SELECT membre_id FROM adhesions WHERE espace_id=? AND role LIKE '%administrateur%'", (espace_id,))]
+
+
+def _etat_liaison(db, depuis, autre):
+    l = _liaison_entre(db, depuis, autre, ("demande", "active"))
+    if not l:
+        return "aucune"
+    if l["statut"] == "active":
+        return "liee"
+    return "demande_envoyee" if l["espace_a"] == depuis else "demande_recue"
+
+
+def annuaire(db, membre_id, espace_id=None, q=None, theme=None):
+    """Groupes qui ont choisi d'être trouvés. `espace_id` : le groupe depuis lequel on cherche (pour l'état de chaque liaison)."""
+    if espace_id is not None:
+        exiger_membre(db, espace_id, membre_id)
+    elif not db.execute("SELECT 1 FROM adhesions WHERE membre_id=?", (membre_id,)).fetchone():
+        raise refus("L'annuaire est réservé aux membres d'un groupe.")
+    sql, args = "SELECT * FROM espaces WHERE ouvert_aux_liens=1", []
+    if espace_id is not None:
+        sql, args = sql + " AND id<>?", args + [espace_id]
+    q = (q or "").strip().lower()
+    theme = (theme or "").strip().lower()
+    out = []
+    for e in db.execute(sql + " ORDER BY nom COLLATE NOCASE", args):
+        themes = [t for t in e["themes"].split(",") if t]
+        if q and q not in e["nom"].lower() and q not in e["description"].lower() and not any(q in t for t in themes):
+            continue
+        if theme and theme not in themes:
+            continue
+        out.append({"id": e["id"], "nom": e["nom"], "description": e["description"], "themes": themes,
+                    "nb_membres": len(ids_membres(db, e["id"])),
+                    "etat": _etat_liaison(db, espace_id, e["id"]) if espace_id is not None else None})
+    return out
+
+
+def themes_annuaire(db):
+    """Thèmes les plus utilisés, pour guider la recherche."""
+    compte = {}
+    for r in db.execute("SELECT themes FROM espaces WHERE ouvert_aux_liens=1"):
+        for t in r["themes"].split(","):
+            if t:
+                compte[t] = compte.get(t, 0) + 1
+    return [{"theme": t, "groupes": n} for t, n in sorted(compte.items(), key=lambda x: (-x[1], x[0]))]
+
+
+def demander_liaison(db, admin_id, espace_id, cible_id, message, now):
+    exiger_role(db, espace_id, admin_id, "administrateur", "Seul un administrateur peut demander un lien avec un autre groupe.")
+    if cible_id == espace_id:
+        raise RegleError("Un groupe ne se lie pas à lui-même.")
+    cible = db.execute("SELECT * FROM espaces WHERE id=?", (cible_id,)).fetchone()
+    if not cible or not cible["ouvert_aux_liens"]:
+        raise RegleError("Ce groupe n'est pas ouvert aux liens : il ne figure pas dans l'annuaire.")
+    existante = _liaison_entre(db, espace_id, cible_id, ("demande", "active"))
+    if existante:
+        if existante["statut"] == "active":
+            raise RegleError("Ces deux groupes sont déjà liés.")
+        if existante["espace_a"] == espace_id:
+            raise RegleError("Une demande est déjà en attente de réponse de ce groupe.")
+        raise RegleError("Ce groupe vous a déjà demandé un lien : acceptez sa demande dans « Groupes liés ».")
+    message = (message or "").strip()
+    if len(message) > 1000:
+        raise RegleError("Le message fait 1000 caractères au plus.", 422)
+    mon = espace_de(db, espace_id)
+    cur = db.execute("INSERT INTO liaisons (espace_a, espace_b, demandeur_id, message, statut, cree) VALUES (?,?,?,?,?,?)",
+                     (espace_id, cible_id, admin_id, message, "demande", iso(now)))
+    journaliser(db, espace_id, None, "liaison_demandee", admin_id, donnees={"groupe": cible["nom"]}, now=now)
+    journaliser(db, cible_id, None, "liaison_recue", donnees={"groupe": mon["nom"]}, now=now)
+    courriel(db, _admins(db, cible_id), f"Demande de lien de la part du groupe « {mon['nom']} »",
+             f"Le groupe « {mon['nom']} » souhaite se lier au vôtre.\n\n{message}\n\nRépondez dans « Groupes liés » : {lien_site('#/liens/' + str(cible_id))}", now)
+    return cur.lastrowid
+
+
+def repondre_liaison(db, admin_id, liaison_id, accepter, now):
+    l = db.execute("SELECT * FROM liaisons WHERE id=?", (liaison_id,)).fetchone()
+    if not l:
+        raise introuvable("Demande de lien")
+    exiger_role(db, l["espace_b"], admin_id, "administrateur", "Seul un administrateur du groupe sollicité peut répondre à une demande de lien.")
+    if l["statut"] != "demande":
+        raise RegleError("Cette demande a déjà reçu une réponse.")
+    a, b = espace_de(db, l["espace_a"]), espace_de(db, l["espace_b"])
+    nouveau = "active" if accepter else "refusee"
+    db.execute("UPDATE liaisons SET statut=?, decide=? WHERE id=?", (nouveau, iso(now), liaison_id))
+    type_ = "liaison_acceptee" if accepter else "liaison_refusee"
+    journaliser(db, a["id"], None, type_, donnees={"groupe": b["nom"]}, now=now)
+    journaliser(db, b["id"], None, type_, admin_id, donnees={"groupe": a["nom"]}, now=now)
+    courriel(db, _admins(db, a["id"]), f"Lien {'accepté' if accepter else 'refusé'} par « {b['nom']} »",
+             f"Le groupe « {b['nom']} » a {'accepté' if accepter else 'refusé'} votre demande de lien. {lien_site('#/liens/' + str(a['id']))}", now)
+
+
+def rompre_liaison(db, admin_id, liaison_id, now):
+    """Annule une demande envoyée, ou met fin à une liaison : l'un ou l'autre groupe peut le faire."""
+    l = db.execute("SELECT * FROM liaisons WHERE id=?", (liaison_id,)).fetchone()
+    if not l or l["statut"] not in ("demande", "active"):
+        raise introuvable("Liaison en cours")
+    cote = l["espace_a"] if "administrateur" in roles_de(db, l["espace_a"], admin_id) else (l["espace_b"] if "administrateur" in roles_de(db, l["espace_b"], admin_id) else None)
+    if cote is None:
+        raise refus("Seul un administrateur de l'un des deux groupes peut mettre fin à ce lien.")
+    if l["statut"] == "demande" and cote != l["espace_a"]:
+        raise RegleError("Une demande qui vous est adressée se refuse (elle ne s'annule pas) : utilisez « Refuser ».")
+    autre = l["espace_b"] if cote == l["espace_a"] else l["espace_a"]
+    db.execute("UPDATE liaisons SET statut='rompue', decide=? WHERE id=?", (iso(now), liaison_id))
+    type_ = "liaison_annulee" if l["statut"] == "demande" else "liaison_rompue"
+    journaliser(db, cote, None, type_, admin_id, donnees={"groupe": espace_de(db, autre)["nom"]}, now=now)
+    journaliser(db, autre, None, type_, donnees={"groupe": espace_de(db, cote)["nom"]}, now=now)
+    if type_ == "liaison_rompue":
+        courriel(db, _admins(db, autre), f"Fin du lien avec « {espace_de(db, cote)['nom']} »", f"Ce groupe a mis fin au lien. {lien_site('#/liens/' + str(autre))}", now)
+
+
+def liaisons(db, membre_id, espace_id):
+    """Groupes liés : visibles de tous les membres. Demandes en attente : visibles des administrateurs seulement."""
+    roles = exiger_membre(db, espace_id, membre_id)
+    admin = "administrateur" in roles
+
+    def vue(l, autre_id, sens):
+        e = espace_de(db, autre_id)
+        return {"id": l["id"], "groupe": {"id": e["id"], "nom": e["nom"], "description": e["description"], "themes": [t for t in e["themes"].split(",") if t],
+                                          "nb_membres": len(ids_membres(db, e["id"]))},
+                "sens": sens, "statut": l["statut"], "message": l["message"] if admin else None, "depuis": l["decide"] or l["cree"]}
+    liees, recues, envoyees = [], [], []
+    for l in db.execute("SELECT * FROM liaisons WHERE (espace_a=? OR espace_b=?) AND statut IN ('active','demande') ORDER BY id DESC", (espace_id, espace_id)):
+        autre = l["espace_b"] if l["espace_a"] == espace_id else l["espace_a"]
+        if l["statut"] == "active":
+            liees.append(vue(l, autre, "liee"))
+        elif admin:
+            (envoyees if l["espace_a"] == espace_id else recues).append(vue(l, autre, "envoyee" if l["espace_a"] == espace_id else "recue"))
+    esp = espace_de(db, espace_id)
+    return {"ouvert_aux_liens": bool(esp["ouvert_aux_liens"]), "est_admin": admin, "liees": liees, "demandes_recues": recues, "demandes_envoyees": envoyees}

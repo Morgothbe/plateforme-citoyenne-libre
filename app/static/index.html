@@ -86,7 +86,7 @@ async function entete() {
   if (esp) choisirEspace(esp.id);
   const roles = esp ? esp.roles : [];
   e.innerHTML = `<a href="#/espace/${esp ? esp.id : ""}">${h(esp ? esp.nom : "Plateforme Citoyenne Libre")}</a>
-    <nav>${esp ? `<a href="#/espace/${esp.id}">Propositions</a><a href="#/journal/${esp.id}">Journal</a>` : ""}
+    <nav>${esp ? `<a href="#/espace/${esp.id}">Propositions</a><a href="#/journal/${esp.id}">Journal</a><a href="#/liens/${esp.id}">Groupes liés</a>` : ""}
     ${roles.includes("animateur") ? `<a href="#/animation/${esp.id}">Animation</a>` : ""}
     ${roles.includes("administrateur") ? `<a href="#/admin/${esp.id}">Administration</a>` : ""}
     <a href="#/moi">Mon compte</a></nav>
@@ -218,7 +218,7 @@ window.accordGrp = A((gid) => api("POST", `/regroupements/${gid}/accord`));
 async function ecranJournal(eid) {
   const j = await api("GET", `/espaces/${eid}/journal`);
   $("#app").innerHTML = `<h1>Journal</h1><p class="doux">Tout ce qui se passe dans l'espace, du plus récent au plus ancien. Les positions y apparaissent sans nom ni valeur.</p>
-    <div class="carte"><table>${j.map((e) => `<tr><td>${dt(e.date)}</td><td>${h(e.type.replaceAll("_", " "))}${e.proposition_id ? ` · <a href="#/proposition/${e.proposition_id}">#${e.proposition_id}</a>` : ""}</td><td>${h(e.auteur || "")}${e.cible && isNaN(e.cible) ? " → " + h(e.cible) : ""}</td><td class="doux">${h(["motif", "type", "suite", "camp"].map((k) => e.donnees[k] ? e.donnees[k] : "").filter(Boolean).join(" · "))}</td></tr>`).join("")}</table></div>`;
+    <div class="carte"><table>${j.map((e) => `<tr><td>${dt(e.date)}</td><td>${h(e.type.replaceAll("_", " "))}${e.proposition_id ? ` · <a href="#/proposition/${e.proposition_id}">#${e.proposition_id}</a>` : ""}</td><td>${h(e.auteur || "")}${e.cible && isNaN(e.cible) ? " → " + h(e.cible) : ""}</td><td class="doux">${h(["motif", "type", "suite", "camp", "groupe"].map((k) => e.donnees[k] ? e.donnees[k] : "").filter(Boolean).join(" · "))}</td></tr>`).join("")}</table></div>`;
 }
 
 async function ecranAnimation(eid) {
@@ -246,6 +246,31 @@ window.note = A((cid) => api("POST", `/clarifications/${cid}/notes`, { type: val
 window.constat = A((cid) => api("POST", `/clarifications/${cid}/constat`, { motif: val("mc") }));
 window.cloture = A((cid) => api("POST", `/clarifications/${cid}/cloture`));
 
+const carteGroupe = (g, actions) => `<div class="carte"><h3>${h(g.nom)}</h3><div class="doux">${g.nb_membres} membre(s)</div>${g.description ? `<p>${h(g.description)}</p>` : ""}
+  ${g.themes.length ? `<div>${g.themes.map((t) => `<span class="pastille">${h(t)}</span>`).join("")}</div>` : ""}${actions || ""}</div>`;
+
+async function ecranLiens(eid, q = "", theme = "") {
+  const [l, themes] = await Promise.all([api("GET", `/espaces/${eid}/liaisons`), api("GET", "/annuaire/themes")]);
+  const params = new URLSearchParams({ espace_id: eid, ...(q ? { q } : {}), ...(theme ? { theme } : {}) });
+  const annuaire = await api("GET", "/annuaire?" + params);
+  const etat = { aucune: "", liee: `<span class="pastille parole">Déjà lié</span>`, demande_envoyee: `<span class="pastille">Demande envoyée</span>`, demande_recue: `<span class="pastille alerte">Vous a demandé un lien : voir ci-dessus</span>` };
+  $("#app").innerHTML = `<h1>Groupes liés</h1>
+    <p class="doux">Deux groupes ne sont liés que si les administrateurs des deux le souhaitent. Chaque étape est inscrite au journal des deux groupes.</p>
+    <h2>Nos groupes liés</h2>${l.liees.map((x) => carteGroupe(x.groupe, `<p class="doux">Lié depuis le ${dt(x.depuis)}</p>${l.est_admin ? `<button class="petit sec" onclick="rompreLien(${x.id})">Mettre fin au lien</button>` : ""}`)).join("") || `<p class="doux">Aucun groupe lié pour l'instant.</p>`}
+    ${l.est_admin && l.demandes_recues.length ? `<h2>Demandes reçues</h2>${l.demandes_recues.map((x) => carteGroupe(x.groupe, `<p><i>${h(x.message || "(pas de message)")}</i></p><div class="ligne"><button onclick="repondreLien(${x.id},true)">Accepter</button><button class="sec" onclick="repondreLien(${x.id},false)">Refuser</button></div>`)).join("")}` : ""}
+    ${l.est_admin && l.demandes_envoyees.length ? `<h2>Demandes envoyées</h2>${l.demandes_envoyees.map((x) => carteGroupe(x.groupe, `<button class="petit sec" onclick="rompreLien(${x.id})">Annuler la demande</button>`)).join("")}` : ""}
+    <h2>Trouver des groupes qui souhaitent se lier</h2>
+    <div class="carte"><label for="rq">Recherche (nom, description, thème)</label><input id="rq" value="${h(q)}">
+      ${themes.length ? `<div>${themes.map((t) => `<a class="pastille" href="#" onclick="chercherLiens(${eid},'','${h(t.theme)}');return false">${h(t.theme)} · ${t.groupes}</a>`).join("")}</div>` : ""}
+      <div class="ligne" style="margin-top:.5rem"><button onclick="chercherLiens(${eid},val('rq'),'${h(theme)}')">Chercher</button>${theme ? `<span class="pastille">thème : ${h(theme)}</span><button class="petit sec" onclick="chercherLiens(${eid},'','')">Tout afficher</button>` : ""}</div></div>
+    ${annuaire.map((g) => carteGroupe(g, `${etat[g.etat]} ${g.etat === "aucune" && l.est_admin ? `<button class="petit" onclick="demanderLien(${eid},${g.id})">Demander un lien</button>` : ""}`)).join("") || `<p class="doux">Aucun groupe ne correspond. Seuls les groupes qui ont choisi d'apparaître dans l'annuaire sont listés.</p>`}
+    ${!l.ouvert_aux_liens ? `<div class="bandeau">Votre groupe n'apparaît pas dans l'annuaire : les autres ne peuvent pas lui demander de lien.${l.est_admin ? ` Activez « Ouvert aux liens » dans <a href="#/admin/${eid}">l'administration</a>.` : ""}</div>` : ""}`;
+}
+window.chercherLiens = (eid, q, theme) => agir(() => ecranLiens(eid, q, theme), false);
+window.demanderLien = (eid, cid) => { const m = prompt("Un message pour ce groupe (facultatif) : pourquoi souhaitez-vous vous lier ?"); if (m === null) return; agir(() => api("POST", `/espaces/${eid}/liaisons`, { cible_id: cid, message: m })); };
+window.repondreLien = A((lid, ok) => api("POST", `/liaisons/${lid}/reponse`, { accepter: ok }));
+window.rompreLien = A((lid) => confirm("Confirmer ?") ? api("DELETE", `/liaisons/${lid}`) : null);
+
 async function ecranAdmin(eid) {
   const d = await api("GET", `/espaces/${eid}/administration`), e = d.espace;
   $("#app").innerHTML = `<h1>Administration</h1>
@@ -260,12 +285,15 @@ async function ecranAdmin(eid) {
       <label for="p_quorum">Quorum de participation (% des membres) — proposé : 50</label><input id="p_quorum" type="number" step="any" value="${e.quorum_pct}">
       <label for="p_dernier">Délai de dernier appel (heures) — proposé : 72</label><input id="p_dernier" type="number" step="any" value="${e.dernier_appel_h}">
       <label for="p_soutiens">Soutiens nécessaires pour un frein « ressenti » — proposé : 2</label><input id="p_soutiens" type="number" value="${e.soutiens_ressenti}">
+      <label for="p_desc">Description du groupe (visible dans l'annuaire, 500 caractères)</label><textarea id="p_desc">${h(e.description)}</textarea>
+      <label for="p_themes">Thèmes (séparés par des virgules)</label><input id="p_themes" value="${h(e.themes)}">
+      <label><input id="p_ouvert" type="checkbox" style="width:auto" ${e.ouvert_aux_liens ? "checked" : ""}> Ouvert aux liens : apparaître dans l'annuaire et accepter les demandes d'autres groupes (nom, description, thèmes et nombre de membres visibles, jamais de noms de personnes)</label>
       <label for="p_charte">Charte</label><textarea id="p_charte">${h(e.charte)}</textarea><button onclick="parametres(${eid})">Enregistrer</button></div>`;
 }
 window.roles = A(async (mid, tr) => { const c = tr.querySelectorAll("input[type=checkbox]"); const r = ["membre"]; if (c[0].checked) r.push("animateur"); if (c[1].checked) r.push("administrateur"); await api("PUT", `/espaces/${S.espace}/membres/${mid}/roles`, { roles: r }); S.moi = null; });
 window.retirerMembre = A((mid) => confirm("Retirer ce membre de l'espace ?") ? api("DELETE", `/espaces/${S.espace}/membres/${mid}`) : null);
 window.inviter = A((eid) => api("POST", `/espaces/${eid}/membres`, { email: val("ie"), roles: $("#ia").checked ? ["animateur"] : [] }));
-window.parametres = A((eid) => api("PUT", `/espaces/${eid}/parametres`, { duree_tour_h: Number(val("p_duree")), quorum_pct: Number(val("p_quorum")), dernier_appel_h: Number(val("p_dernier")), soutiens_ressenti: Number(val("p_soutiens")), charte: val("p_charte") }));
+window.parametres = A((eid) => api("PUT", `/espaces/${eid}/parametres`, { duree_tour_h: Number(val("p_duree")), quorum_pct: Number(val("p_quorum")), dernier_appel_h: Number(val("p_dernier")), soutiens_ressenti: Number(val("p_soutiens")), description: val("p_desc"), themes: val("p_themes"), ouvert_aux_liens: $("#p_ouvert").checked, charte: val("p_charte") }));
 
 function ecranCompte() {
   $("#app").innerHTML = `<h1>Mon compte</h1><div class="carte"><label for="nm">Nom affiché</label><input id="nm" value="${h(S.moi.nom)}"><button onclick="renommer()">Enregistrer</button></div>
@@ -293,6 +321,7 @@ async function route() {
     if (a === "journal") return await ecranJournal(n);
     if (a === "animation") return await ecranAnimation(n);
     if (a === "dossier") return await ecranDossier(n);
+    if (a === "liens") return await ecranLiens(n);
     if (a === "admin") return await ecranAdmin(n);
     if (a === "moi") return ecranCompte();
     return await ecranEspaces();

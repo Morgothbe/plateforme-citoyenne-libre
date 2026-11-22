@@ -25,10 +25,17 @@ Une plateforme citoyenne open source pour centraliser les réflexions et les dé
 | Rôles | Membre, animateur, administrateur. Aucun ne décide à la place du groupe. Chaque acte d'animation est au journal. |
 | Journal | En ajout seul (interdit par la base elle-même de modifier ou supprimer). Les positions y figurent sans nom ni valeur. |
 | Données personnelles | Nom affiché et e-mail seulement ; export et effacement en un clic (messages anonymisés, trace conservée). |
+| Groupes liés | Un groupe peut s'inscrire volontairement dans un annuaire (nom, description, thèmes, nombre de membres : jamais de noms de personnes). On y cherche par texte ou par thème. Un lien exige l'accord des administrateurs des deux groupes ; l'un ou l'autre peut y mettre fin. Chaque étape est au journal des deux groupes. |
 | Notifications | Par e-mail : parole, confirmation de position, dernier appel, frein tiré, fin de tour. |
 | API | Le site passe uniquement par l'API publique (OpenAPI sur `/docs`). Chaque refus renvoie la règle qui l'explique dans le champ `regle`. |
 
-Hors v1 (voir la spécification) : niveaux de décision, tirage au sort, fédération, IA, eID/itsme, application installable.
+Hors v1 (voir la spécification) : niveaux de décision, tirage au sort, IA, eID/itsme, application installable.
+
+### Groupes liés : ce qui existe et ce qui vient ensuite
+
+Aujourd'hui, un lien entre deux groupes est une **mise en relation consentie** : chacun voit l'autre dans « Groupes liés », et les membres des deux groupes le voient au journal. Il ne donne encore aucun droit sur les délibérations de l'autre groupe. Les suites possibles, à décider avec les groupes pilotes : partager une proposition en lecture seule avec un groupe lié, délibérer à plusieurs groupes sur un texte commun, tirage au sort entre groupes liés. Ce sont des décisions politiques autant que techniques : on ne les code qu'une fois tranchées.
+
+Choix actuel à discuter : ce sont les **administrateurs** qui demandent et acceptent un lien, au nom du groupe. Une version ultérieure pourrait exiger que le groupe en délibère d'abord.
 
 ## Lancer en local
 

@@ -10,7 +10,14 @@ CREATE TABLE IF NOT EXISTS liens_connexion (token TEXT PRIMARY KEY, email TEXT N
 CREATE TABLE IF NOT EXISTS espaces (
   id INTEGER PRIMARY KEY, nom TEXT NOT NULL, charte TEXT NOT NULL DEFAULT '',
   duree_tour_h REAL NOT NULL DEFAULT 168, quorum_pct REAL NOT NULL DEFAULT 50,
-  dernier_appel_h REAL NOT NULL DEFAULT 72, soutiens_ressenti INTEGER NOT NULL DEFAULT 2
+  dernier_appel_h REAL NOT NULL DEFAULT 72, soutiens_ressenti INTEGER NOT NULL DEFAULT 2,
+  description TEXT NOT NULL DEFAULT '', themes TEXT NOT NULL DEFAULT '', ouvert_aux_liens INTEGER NOT NULL DEFAULT 0
+);
+-- Liaison entre deux espaces : demandée par l'espace A, acceptée par l'espace B.
+-- statut : demande, active, refusee, rompue (rompue = annulée par le demandeur ou terminée par l'un des deux).
+CREATE TABLE IF NOT EXISTS liaisons (
+  id INTEGER PRIMARY KEY, espace_a INTEGER NOT NULL, espace_b INTEGER NOT NULL, demandeur_id INTEGER NOT NULL,
+  message TEXT NOT NULL DEFAULT '', statut TEXT NOT NULL, cree TEXT NOT NULL, decide TEXT
 );
 CREATE TABLE IF NOT EXISTS adhesions (
   id INTEGER PRIMARY KEY, espace_id INTEGER NOT NULL, membre_id INTEGER NOT NULL, role TEXT NOT NULL,
@@ -91,5 +98,10 @@ def connect(path=None):
 def init(path=None):
     conn = connect(path)
     conn.executescript(SCHEMA)
+    # Bases créées avant l'annuaire : on ajoute les colonnes manquantes.
+    colonnes = {r["name"] for r in conn.execute("PRAGMA table_info(espaces)")}
+    for nom, defn in (("description", "TEXT NOT NULL DEFAULT ''"), ("themes", "TEXT NOT NULL DEFAULT ''"), ("ouvert_aux_liens", "INTEGER NOT NULL DEFAULT 0")):
+        if nom not in colonnes:
+            conn.execute(f"ALTER TABLE espaces ADD COLUMN {nom} {defn}")
     conn.commit()
     conn.close()
