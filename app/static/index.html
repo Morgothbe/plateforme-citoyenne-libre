@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plateforme Citoyenne Libre</title>
+<style>
+  :root { --bg:#f6f5f1; --carte:#fff; --texte:#1f2328; --doux:#5d6670; --ligne:#dcd9d0; --accent:#2f5d50; --accord:#2f7d4f; --desaccord:#b4432f; --neutre:#7a7f87; --alerte:#9a5b00; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#16181a; --carte:#202326; --texte:#e8e6e1; --doux:#a1a8ae; --ligne:#363a3e; --accent:#6fb59f; --accord:#6fc38c; --desaccord:#e58570; --neutre:#98a0a8; --alerte:#e0a74a; } }
+  * { box-sizing: border-box; }
+  body { margin:0; font:16px/1.5 system-ui, sans-serif; background:var(--bg); color:var(--texte); }
+  header { background:var(--accent); color:#fff; padding:.6rem 1rem; display:flex; gap:.75rem; align-items:center; flex-wrap:wrap; }
+  header a { color:#fff; text-decoration:none; font-weight:600; }
+  header nav { display:flex; gap:.9rem; flex-wrap:wrap; font-size:.95rem; }
+  header .qui { margin-left:auto; font-size:.85rem; opacity:.9; }
+  main { max-width:860px; margin:0 auto; padding:1rem; }
+  h1 { font-size:1.4rem; margin:.2rem 0 1rem; } h2 { font-size:1.1rem; margin:1.4rem 0 .5rem; } h3 { font-size:1rem; margin:.2rem 0; }
+  .carte { background:var(--carte); border:1px solid var(--ligne); border-radius:10px; padding:.9rem 1rem; margin:.6rem 0; }
+  .carte.action { border-color:var(--accent); border-width:2px; }
+  .doux { color:var(--doux); font-size:.9rem; }
+  .pastille { display:inline-block; font-size:.75rem; padding:.05rem .55rem; border-radius:99px; border:1px solid var(--ligne); color:var(--doux); margin-right:.3rem; }
+  .pastille.parole { background:var(--accent); color:#fff; border-color:var(--accent); }
+  .pastille.alerte { color:var(--alerte); border-color:var(--alerte); }
+  button, .bouton { font:inherit; padding:.45rem .9rem; border-radius:8px; border:1px solid var(--accent); background:var(--accent); color:#fff; cursor:pointer; text-decoration:none; display:inline-block; }
+  button.sec { background:transparent; color:var(--accent); } button.petit { padding:.15rem .6rem; font-size:.85rem; }
+  button.accord.actif { background:var(--accord); border-color:var(--accord); } button.desaccord.actif { background:var(--desaccord); border-color:var(--desaccord); } button.indecis.actif { background:var(--neutre); border-color:var(--neutre); }
+  button.accord { border-color:var(--accord); color:var(--accord); background:transparent; } button.desaccord { border-color:var(--desaccord); color:var(--desaccord); background:transparent; } button.indecis { border-color:var(--neutre); color:var(--neutre); background:transparent; }
+  button.accord.actif, button.desaccord.actif, button.indecis.actif { color:#fff; }
+  input, textarea, select { font:inherit; width:100%; padding:.5rem; border:1px solid var(--ligne); border-radius:8px; background:var(--carte); color:var(--texte); margin:.25rem 0 .5rem; }
+  textarea { min-height:5rem; } label { font-size:.9rem; color:var(--doux); }
+  .ligne { display:flex; gap:.5rem; flex-wrap:wrap; align-items:center; }
+  .barre { display:flex; height:14px; border-radius:7px; overflow:hidden; background:var(--ligne); margin:.4rem 0; }
+  .barre span { display:block; } .b-accord { background:var(--accord); } .b-desaccord { background:var(--desaccord); } .b-indecis { background:var(--neutre); }
+  .camps { display:grid; grid-template-columns:1fr; gap:.6rem; } @media (min-width:700px) { .camps { grid-template-columns:1fr 1fr; } }
+  .arg { border-left:4px solid var(--neutre); } .arg.accord { border-left-color:var(--accord); } .arg.desaccord { border-left-color:var(--desaccord); }
+  .rep { margin:.4rem 0 .4rem 1rem; padding-left:.7rem; border-left:2px solid var(--ligne); font-size:.95rem; }
+  .bandeau { padding:.6rem .9rem; border-radius:8px; border:1px solid var(--alerte); color:var(--alerte); margin:.6rem 0; }
+  .erreur { position:fixed; left:1rem; right:1rem; bottom:1rem; max-width:640px; margin:0 auto; background:#7a1f12; color:#fff; padding:.8rem 1rem; border-radius:10px; box-shadow:0 4px 20px #0006; z-index:9; }
+  table { width:100%; border-collapse:collapse; } td, th { text-align:left; padding:.35rem .4rem; border-bottom:1px solid var(--ligne); font-size:.92rem; vertical-align:top; }
+  details > summary { cursor:pointer; font-weight:600; }
+  pre { white-space:pre-wrap; font:inherit; margin:.3rem 0; }
+</style>
+</head>
+<body>
+<header id="entete"></header>
+<main id="app"></main>
+<script>
+"use strict";
+const S = { session: null, moi: null, espace: null };
+try { S.session = localStorage.getItem("pcl_session"); S.espace = localStorage.getItem("pcl_espace"); } catch (e) {}
+
+const h = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const $ = (sel) => document.querySelector(sel);
+const STATUTS = { brouillon: "Brouillon", a_qualifier: "À qualifier", deliberation: "En délibération", dernier_appel: "Dernier appel", adoptee: "Adoptée", rejetee: "Rejetée", retiree: "Retirée" };
+const CAMPS = { accord: "D'accord", desaccord: "Pas d'accord", neutre: "Sans position", tous: "Tout le monde", frein: "Frein" };
+const dt = (s) => s ? new Date(s).toLocaleString("fr-BE", { dateStyle: "short", timeStyle: "short" }) : "";
+
+async function api(methode, chemin, corps) {
+  const r = await fetch(chemin, { method: methode, headers: { "Content-Type": "application/json", ...(S.session ? { Authorization: "Bearer " + S.session } : {}) }, body: corps === undefined ? undefined : JSON.stringify(corps) });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    if (r.status === 401 && S.session) { deconnecter(); }
+    const regle = data.regle || (Array.isArray(data.detail) ? "Saisie invalide : " + data.detail.map((d) => d.msg).join(", ") : "Erreur " + r.status);
+    throw new Error(regle);
+  }
+  return data;
+}
+function erreur(e) {
+  const old = $(".erreur"); if (old) old.remove();
+  const d = document.createElement("div"); d.className = "erreur"; d.textContent = e.message || String(e);
+  d.onclick = () => d.remove(); document.body.appendChild(d); setTimeout(() => d.remove(), 9000);
+}
+// Exécute une action ; en cas de refus, affiche la règle renvoyée par le serveur.
+async function agir(fn, apres) { try { await fn(); if (apres !== false) route(); } catch (e) { erreur(e); } }
+const val = (id) => $("#" + id).value;
+window.agir = agir; window.api = api; window.val = val;
+
+function deconnecter() { S.session = null; S.moi = null; try { localStorage.removeItem("pcl_session"); } catch (e) {} location.hash = "#/connexion"; }
+function choisirEspace(id) { S.espace = String(id); try { localStorage.setItem("pcl_espace", S.espace); } catch (e) {} }
+
+async function entete() {
+  const e = $("#entete");
+  if (!S.session) { e.innerHTML = `<a href="#/connexion">Plateforme Citoyenne Libre</a>`; return; }
+  if (!S.moi) S.moi = await api("GET", "/moi");
+  const esp = S.moi.espaces.find((x) => String(x.id) === S.espace) || S.moi.espaces[0];
+  if (esp) choisirEspace(esp.id);
+  const roles = esp ? esp.roles : [];
+  e.innerHTML = `<a href="#/espace/${esp ? esp.id : ""}">${h(esp ? esp.nom : "Plateforme Citoyenne Libre")}</a>
+    <nav>${esp ? `<a href="#/espace/${esp.id}">Propositions</a><a href="#/journal/${esp.id}">Journal</a>` : ""}
+    ${roles.includes("animateur") ? `<a href="#/animation/${esp.id}">Animation</a>` : ""}
+    ${roles.includes("administrateur") ? `<a href="#/admin/${esp.id}">Administration</a>` : ""}
+    <a href="#/moi">Mon compte</a></nav>
+    <span class="qui">${h(S.moi.nom)} · <a href="#" onclick="deconnecter();return false">Quitter</a></span>`;
+}
+window.deconnecter = deconnecter;
+
+// ---------------------------------------------------------------- écrans
+
+function ecranConnexion() {
+  $("#app").innerHTML = `<h1>Connexion</h1><div class="carte"><p>Entrez votre adresse e-mail : vous recevrez un lien de connexion. Aucun mot de passe.</p>
+    <label for="email">Adresse e-mail</label><input id="email" type="email" autocomplete="email">
+    <button onclick="envoyerLien()">Recevoir le lien</button><div id="lienDev"></div></div>`;
+}
+window.envoyerLien = () => agir(async () => {
+  const r = await api("POST", "/auth/lien", { email: val("email") });
+  $("#lienDev").innerHTML = r.lien_dev ? `<p class="doux">Mode développement : <a href="${h(r.lien_dev)}">ouvrir le lien de connexion</a></p>` : `<p class="doux">Lien envoyé. Consultez votre boîte mail.</p>`;
+}, false);
+async function ecranToken(token) {
+  try { const r = await api("POST", "/auth/session", { token }); S.session = r.session; try { localStorage.setItem("pcl_session", r.session); } catch (e) {} S.moi = null; location.hash = "#/"; }
+  catch (e) { erreur(e); location.hash = "#/connexion"; }
+}
+
+async function ecranEspaces() {
+  const moi = S.moi || (S.moi = await api("GET", "/moi"));
+  if (moi.espaces.length === 1) { location.hash = "#/espace/" + moi.espaces[0].id; return; }
+  $("#app").innerHTML = `<h1>Vos espaces</h1>${moi.espaces.map((e) => `<div class="carte"><a href="#/espace/${e.id}"><b>${h(e.nom)}</b></a></div>`).join("") || `<p class="doux">Vous n'êtes membre d'aucun espace. Demandez une invitation, ou créez le vôtre.</p>`}
+    <h2>Créer un espace</h2><div class="carte"><label for="nom">Nom</label><input id="nom"><label for="charte">Charte (règles de bonne conduite)</label><textarea id="charte"></textarea>
+    <button onclick="creerEspace()">Créer l'espace</button></div>`;
+}
+window.creerEspace = () => agir(async () => { const r = await api("POST", "/espaces", { nom: val("nom"), charte: val("charte") }); S.moi = null; choisirEspace(r.id); location.hash = "#/espace/" + r.id; }, false);
+
+async function ecranAccueil(eid) {
+  choisirEspace(eid);
+  const d = await api("GET", `/espaces/${eid}/accueil`);
+  const carte = (p) => `<a href="#/proposition/${p.id}" style="text-decoration:none;color:inherit"><div class="carte ${p.a_faire ? "action" : ""}">
+    ${p.a_faire === "parole" ? `<span class="pastille parole">Vous avez la parole</span>` : ""}${p.a_faire === "confirmer" ? `<span class="pastille parole">Prenez ou confirmez votre position</span>` : ""}
+    <span class="pastille">${STATUTS[p.statut]}</span>${p.suspendue ? `<span class="pastille alerte">Suspendue</span>` : ""}<span class="pastille">v${p.version}</span>
+    <h3>${h(p.titre)}</h3><span class="doux">${p.repartition.accord} d'accord · ${p.repartition.desaccord} pas d'accord${p.dernier_appel_fin ? ` · dernier appel jusqu'au ${dt(p.dernier_appel_fin)}` : ""}</span></div></a>`;
+  $("#app").innerHTML = `<h1>${h(d.espace.nom)}</h1>
+    <div class="ligne"><a class="bouton" href="#/nouvelle/${eid}">Nouvelle proposition</a></div>
+    ${d.brouillons.length ? `<h2>Vos brouillons</h2>${d.brouillons.map((b) => `<div class="carte"><a href="#/proposition/${b.id}">${h(b.titre)}</a></div>`).join("")}` : ""}
+    <h2>Propositions</h2>${d.propositions.map(carte).join("") || `<p class="doux">Aucune proposition pour l'instant.</p>`}
+    ${d.espace.charte ? `<details><summary>Charte de l'espace</summary><pre>${h(d.espace.charte)}</pre></details>` : ""}`;
+}
+
+function ecranNouvelle(eid) {
+  $("#app").innerHTML = `<h1>Nouvelle proposition</h1><div class="carte"><label for="titre">Titre</label><input id="titre"><label for="texte">Texte de la proposition</label><textarea id="texte" style="min-height:10rem"></textarea>
+    <button onclick="creerProposition(${eid})">Enregistrer le brouillon</button></div>`;
+}
+window.creerProposition = (eid) => agir(async () => { const r = await api("POST", `/espaces/${eid}/propositions`, { titre: val("titre"), texte: val("texte") }); location.hash = "#/proposition/" + r.id; }, false);
+
+const barre = (r) => { const t = Math.max(1, r.accord + r.desaccord + r.indecis + r.sans_position + r.non_decomptes);
+  const w = (n) => (100 * n / t).toFixed(1) + "%";
+  return `<div class="barre" title="répartition"><span class="b-accord" style="width:${w(r.accord)}"></span><span class="b-desaccord" style="width:${w(r.desaccord)}"></span><span class="b-indecis" style="width:${w(r.indecis + r.non_decomptes)}"></span></div>`; };
+
+async function ecranProposition(pid) {
+  const [p, c, evo] = await Promise.all([api("GET", `/propositions/${pid}`), api("GET", `/propositions/${pid}/arguments`).catch(() => ({ arguments: [], regroupements_en_attente: [] })), api("GET", `/propositions/${pid}/evolution`).catch(() => [])]);
+  const moi = S.moi, esp = moi.espaces.find((e) => e.id === p.espace_id), anim = esp && esp.roles.includes("animateur");
+  const actif = ["deliberation", "dernier_appel"].includes(p.statut), r = p.repartition, mp = p.ma_position ? p.ma_position.valeur : null;
+  const btn = (v, t) => `<button class="${v} ${mp === v ? "actif" : ""}" onclick="position(${pid},'${v}')">${t}</button>`;
+  const grp = c.regroupements_en_attente;
+  const carteArg = (a) => `<div class="carte arg ${a.camp}"><span class="pastille">${a.statut === "sans_reponse" ? "Sans réponse" : a.statut === "repondu" ? "Répondu" : "Réponse contestée"}</span>
+    <div class="doux">${h(a.auteur)} · ${CAMPS[a.camp]} · ${dt(a.date)}</div>
+    ${a.masque ? `<p class="doux"><i>Message masqué — motif : ${h(a.motif_masque)}</i></p>` : `<pre>${h(a.texte)}</pre>`}
+    ${a.reponses.map((x) => `<div class="rep"><span class="doux">${h(x.auteur)}${x.contestee ? " · ne convainc pas l'auteur" : ""}</span><pre>${h(x.texte)}</pre>
+      ${x.contestee || a.auteur_id !== moi.id ? "" : ""}${a.auteur_id === moi.id ? `<button class="petit sec" onclick="contester(${x.id},${!x.contestee})">${x.contestee ? "Finalement, cela me convainc" : "Cette réponse ne me convainc pas"}</button>` : ""}</div>`).join("")}
+    ${a.masque ? "" : `<div class="ligne"><button class="petit sec" onclick="rallier(${a.id},${!a.je_me_suis_rallie})">${a.je_me_suis_rallie ? "Retirer mon ralliement" : "Je me rallie"}</button><span class="doux">${a.ralliements} ralliement(s)</span>
+      ${anim ? `<button class="petit sec" onclick="masquer(${a.id})">Masquer</button><button class="petit sec" onclick="regrouper(${a.id})">Regrouper avec…</button>` : ""}</div>
+      ${actif ? `<details><summary class="doux">Répondre</summary><textarea id="rep${a.id}"></textarea><button class="petit" onclick="repondre(${a.id})">Répondre</button></details>` : ""}`}</div>`;
+  const colonne = (camp) => `<div><h3>${CAMPS[camp]}</h3>${c.arguments.filter((a) => a.camp === camp).map(carteArg).join("") || `<p class="doux">Aucun argument.</p>`}</div>`;
+  const neutres = c.arguments.filter((a) => a.camp === "neutre");
+  const mesDossiers = p.mes_dossiers.map((id) => `<a class="bouton" href="#/dossier/${id}">Voir mon dossier de clarification</a>`).join(" ");
+  $("#app").innerHTML = `
+    <div><span class="pastille">${STATUTS[p.statut]}</span>${p.type_probleme ? `<span class="pastille">${h(p.type_probleme)}</span>` : ""}<span class="pastille">version ${p.version.numero}</span>${p.a_clarifier ? `<span class="pastille alerte">À clarifier</span>` : ""}</div>
+    <h1>${h(p.titre)}</h1>
+    ${p.suspendue ? `<div class="bandeau">Proposition suspendue : un frein « danger imminent » a été tiré. Seule la personne qui l'a tiré a la parole.</div>` : ""}
+    ${p.statut === "dernier_appel" ? `<div class="bandeau">Dernier appel jusqu'au ${dt(p.dernier_appel_fin)}. Sans opposition ni frein, la proposition sera conclue.</div>` : ""}
+    ${p.statut === "a_qualifier" ? `<div class="bandeau">En attente de qualification par un animateur.</div>` : ""}
+    <div class="carte"><pre>${h(p.version.texte)}</pre><div class="doux">Par ${h(p.auteur)} · version du ${dt(p.version.date)}</div></div>
+    ${p.suis_auteur && ["brouillon", "a_qualifier", "deliberation", "dernier_appel"].includes(p.statut) ? `<details><summary>Modifier : publier une nouvelle version</summary><textarea id="nv" style="min-height:8rem">${h(p.version.texte)}</textarea>
+       <p class="doux">Une nouvelle version remet toutes les positions « à confirmer ».</p><button onclick="versionNouvelle(${pid})">Publier la version</button></details>` : ""}
+    ${p.statut === "brouillon" && p.suis_auteur ? `<div class="ligne"><button onclick="publier(${pid})">Publier et ouvrir la délibération</button></div>` : ""}
+    ${p.statut === "a_qualifier" && anim ? `<div class="carte"><label for="typ">Type de problème (qualification)</label><select id="typ"><option>valeurs</option><option>faits</option><option>intérêts</option><option>organisation</option><option>autre</option></select><button onclick="qualifier(${pid})">Qualifier et ouvrir la délibération</button></div>` : ""}
+    ${p.suis_auteur && actif ? `<div class="ligne"><button class="sec petit" onclick="retirer(${pid})">Retirer ma proposition</button></div>` : ""}
+    ${actif || ["adoptee", "rejetee"].includes(p.statut) ? `
+    <h2>Positions</h2><div class="carte">${barre(r)}
+      <div class="doux">${r.accord} d'accord · ${r.desaccord} pas d'accord · ${r.indecis} pas encore décidé${r.non_decomptes ? ` · ${r.non_decomptes} refus non décompté(s)` : ""} · ${r.sans_position} sans position · quorum : ${r.ont_pris_position}/${r.quorum_requis}</div>
+      <p class="doux">Les positions sont secrètes : vous ne voyez que la répartition et la vôtre.</p>
+      ${actif ? `<div class="ligne">${btn("accord", "D'accord")}${btn("desaccord", "Pas d'accord")}${btn("indecis", "Pas encore décidé")}</div>${p.ma_position && !p.ma_position.decompte ? `<p class="doux">Votre refus est enregistré comme « non décompté » après clarification. Vous pouvez le contester en tirant un frein.</p>` : ""}` : ""}
+      ${evo.length > 1 ? `<details><summary class="doux">Évolution dans le temps</summary><table>${evo.slice(-12).map((x) => `<tr><td>${dt(x.date)}</td><td>v${x.version}</td><td>${x.accord} d'accord · ${x.desaccord} pas d'accord</td></tr>`).join("")}</table></details>` : ""}</div>` : ""}
+    ${p.tour && p.statut === "deliberation" ? `<div class="carte ${p.j_ai_la_parole ? "action" : ""}"><b>Tour ${p.tour.numero}</b> — parole à : ${CAMPS[p.tour.camp_prioritaire]} · jusqu'au ${dt(p.tour.fin)}
+      <div class="doux">${p.j_ai_la_parole ? "Vous avez la parole : publiez vos arguments." : "L'autre camp répond aux arguments et pose des questions, sans ouvrir d'argument nouveau."}${p.tour.nb_prioritaires ? ` « J'ai dit l'essentiel » : ${p.tour.nb_essentiel}/${p.tour.nb_prioritaires}.` : ""}</div>
+      ${p.j_ai_la_parole && p.tour.nb_prioritaires && !p.tour.j_ai_dit_l_essentiel ? `<button class="sec petit" onclick="essentiel(${pid})">J'ai dit l'essentiel</button>` : ""}</div>` : ""}
+    ${mesDossiers ? `<div class="ligne">${mesDossiers}</div>` : ""}
+    ${actif ? `<h2>Carte des arguments</h2>
+      <p class="doux">Les arguments sans réponse ou dont la réponse est contestée sont en tête.</p>
+      <div class="camps">${colonne("accord")}${colonne("desaccord")}</div>${neutres.length ? `<h3>Sans position</h3>${neutres.map(carteArg).join("")}` : ""}
+      ${grp.map((g) => `<div class="carte"><span class="doux">Regroupement proposé (argument ${g.argument_id} dans ${g.dans_id}) — accord : auteur ${g.accord_auteur ? "oui" : "non"}, cible ${g.accord_cible ? "oui" : "non"}</span> <button class="petit sec" onclick="accordGrp(${g.id})">J'accepte (si je suis l'un des auteurs)</button></div>`).join("")}
+      <div class="carte"><label for="arg">Publier un argument</label><textarea id="arg"></textarea><button onclick="argument(${pid})">Publier</button><span class="doux"> Votre argument est signé et rattaché à votre camp.</span></div>` : ""}
+    ${!actif ? `<h2>Arguments</h2><div class="camps">${colonne("accord")}${colonne("desaccord")}</div>` : ""}
+    ${["deliberation", "dernier_appel", "adoptee", "rejetee"].includes(p.statut) ? `<h2>Frein d'urgence</h2><div class="carte"><details><summary>Je veux exiger d'être entendu·e</summary>
+      <label for="ft">Type</label><select id="ft"><option value="danger">Danger imminent (immédiat, une personne seule)</option><option value="argument">Argument à faire entendre (immédiat, une personne seule)</option><option value="ressenti">Ressenti (effectif avec ${p.freins.length ? p.freins[0].soutiens_requis : 2} soutiens)</option></select>
+      <label for="fm">Danger, argument ou ressenti, en quelques lignes</label><textarea id="fm"></textarea><button onclick="frein(${pid})">Tirer le frein</button>
+      <p class="doux">Le frein remet la proposition en délibération et vous donne le premier tour. Il est inscrit au journal avec son type et son motif.</p></details></div>` : ""}
+    ${p.freins.length ? `<h3>Freins tirés</h3>${p.freins.map((f) => `<div class="carte"><span class="pastille">${f.type}</span><span class="pastille">${f.statut === "en_attente" ? `en attente (${f.soutiens}/${f.soutiens_requis})` : "effectif"}</span><div class="doux">${h(f.auteur)} · ${dt(f.date)}</div><pre>${h(f.motif)}</pre>
+      ${f.suite ? `<div class="doux">Suite donnée : ${h(f.suite)}</div>` : ""}
+      ${f.statut === "en_attente" && !f.je_soutiens ? `<button class="petit" onclick="soutenir(${f.id})">Je soutiens ce frein</button>` : ""}
+      ${anim ? `<details><summary class="doux">Enregistrer la suite donnée</summary><input id="su${f.id}"><button class="petit" onclick="suiteFrein(${f.id})">Enregistrer</button></details>` : ""}</div>`).join("")}` : ""}`;
+}
+const A = (f) => (...a) => agir(() => f(...a));
+window.position = A((pid, v) => api("PUT", `/propositions/${pid}/position`, { valeur: v }));
+window.argument = A((pid) => api("POST", `/propositions/${pid}/arguments`, { texte: val("arg") }));
+window.repondre = A((aid) => api("POST", `/arguments/${aid}/reponses`, { texte: val("rep" + aid) }));
+window.contester = A((rid, v) => api("PUT", `/reponses/${rid}/contestation`, { contestee: v }));
+window.rallier = A((aid, v) => api("PUT", `/arguments/${aid}/ralliement`, { actif: v }));
+window.essentiel = A((pid) => api("POST", `/propositions/${pid}/tour/fin-de-parole`));
+window.frein = A((pid) => api("POST", `/propositions/${pid}/freins`, { type: val("ft"), motif: val("fm") }));
+window.soutenir = A((fid) => api("POST", `/freins/${fid}/soutiens`));
+window.suiteFrein = A((fid) => api("POST", `/freins/${fid}/suite`, { suite: val("su" + fid) }));
+window.versionNouvelle = A((pid) => api("POST", `/propositions/${pid}/versions`, { texte: val("nv") }));
+window.publier = A((pid) => api("POST", `/propositions/${pid}/publication`, { type_probleme: null }));
+window.qualifier = A((pid) => api("PUT", `/propositions/${pid}/qualification`, { type_probleme: val("typ") }));
+window.retirer = A((pid) => confirm("Retirer cette proposition ?") ? api("POST", `/propositions/${pid}/retrait`) : null);
+window.masquer = A((aid) => { const m = prompt("Motif du masquage (visible de tous) :"); return m ? api("POST", `/arguments/${aid}/masquage`, { motif: m }) : null; });
+window.regrouper = A((aid) => { const d = prompt("Numéro de l'argument dans lequel regrouper celui-ci :"); return d ? api("POST", `/arguments/${aid}/regroupement`, { dans: Number(d) }) : null; });
+window.accordGrp = A((gid) => api("POST", `/regroupements/${gid}/accord`));
+
+async function ecranJournal(eid) {
+  const j = await api("GET", `/espaces/${eid}/journal`);
+  $("#app").innerHTML = `<h1>Journal</h1><p class="doux">Tout ce qui se passe dans l'espace, du plus récent au plus ancien. Les positions y apparaissent sans nom ni valeur.</p>
+    <div class="carte"><table>${j.map((e) => `<tr><td>${dt(e.date)}</td><td>${h(e.type.replaceAll("_", " "))}${e.proposition_id ? ` · <a href="#/proposition/${e.proposition_id}">#${e.proposition_id}</a>` : ""}</td><td>${h(e.auteur || "")}${e.cible && isNaN(e.cible) ? " → " + h(e.cible) : ""}</td><td class="doux">${h(["motif", "type", "suite", "camp"].map((k) => e.donnees[k] ? e.donnees[k] : "").filter(Boolean).join(" · "))}</td></tr>`).join("")}</table></div>`;
+}
+
+async function ecranAnimation(eid) {
+  const d = await api("GET", `/espaces/${eid}/animation`);
+  $("#app").innerHTML = `<h1>Animation</h1>
+    <h2>Propositions à qualifier</h2>${d.a_qualifier.map((p) => `<div class="carte"><a href="#/proposition/${p.id}">${h(p.titre)}</a> <span class="doux">par ${h(p.auteur)}</span></div>`).join("") || `<p class="doux">Rien à qualifier.</p>`}
+    <h2>Propositions à clarifier</h2>${d.a_clarifier.map((p) => `<div class="carte"><a href="#/proposition/${p.id}">${h(p.titre)}</a><div class="doux">Tour sans argument ni changement de position.</div>
+      ${p.opposants.map((o) => `<div class="ligne">${h(o.nom)} <button class="petit" onclick="ouvrirDossier(${p.id},${o.membre_id})">Ouvrir un dossier</button></div>`).join("") || `<span class="doux">Aucun opposant décompté.</span>`}</div>`).join("") || `<p class="doux">Rien à clarifier.</p>`}
+    <h2>Dossiers de clarification</h2>${d.dossiers.map((x) => `<div class="carte"><a href="#/dossier/${x.id}">Dossier #${x.id}</a> — ${h(x.membre)} (animateur : ${h(x.animateur)}) ${x.issue ? `<span class="pastille">${x.issue}</span>` : ""}</div>`).join("") || `<p class="doux">Aucun dossier.</p>`}
+    <h2>Regroupements en attente d'accord</h2>${d.regroupements_en_attente.map((g) => `<div class="carte"><a href="#/proposition/${g.proposition_id}">Proposition #${g.proposition_id}</a> : argument ${g.argument_id} dans ${g.dans_id} — accord auteur ${g.accord_auteur ? "oui" : "non"}, cible ${g.accord_cible ? "oui" : "non"}</div>`).join("") || `<p class="doux">Aucun.</p>`}`;
+}
+window.ouvrirDossier = (pid, mid) => agir(async () => { const r = await api("POST", `/propositions/${pid}/clarifications`, { membre_id: mid }); location.hash = "#/dossier/" + r.id; }, false);
+
+async function ecranDossier(cid) {
+  const d = await api("GET", `/clarifications/${cid}`);
+  const esp = S.moi.espaces.find((e) => String(e.id) === S.espace), anim = esp && esp.roles.includes("animateur") && d.animateur === S.moi.nom;
+  $("#app").innerHTML = `<h1>Dossier de clarification</h1><p class="doux">Personne concernée : ${h(d.membre)} · animateur : ${h(d.animateur)} · <a href="#/proposition/${d.proposition_id}">proposition #${d.proposition_id}</a> ${d.issue ? `· <span class="pastille">${d.issue}</span>` : ""}</p>
+    ${d.notes.map((n) => `<div class="carte"><span class="pastille">${n.type}</span><span class="doux">${h(n.auteur)} · ${dt(n.date)}</span><pre>${h(n.texte)}</pre></div>`).join("") || `<p class="doux">Aucun échange noté.</p>`}
+    ${d.issue ? "" : `<div class="carte"><label for="nt">Ajouter</label><select id="ntype">${anim ? `<option value="note">Note d'échange</option><option value="reformulation">Reformulation soumise à la personne</option>` : `<option value="reponse">Ma réponse</option>`}</select><textarea id="nte"></textarea>
+      <button onclick="note(${cid})">Ajouter au dossier</button></div>
+      ${anim ? `<div class="carte"><b>Constat de refus non décompté</b><p class="doux">Possible seulement si le dossier contient au moins une reformulation soumise à la personne. Le constat est inscrit au journal et reste contestable par un frein.</p>
+        <label for="mc">Motif du constat</label><textarea id="mc"></textarea><button onclick="constat(${cid})">Enregistrer le constat</button> <button class="sec" onclick="cloture(${cid})">Clore sans constat</button></div>` : ""}`}`;
+}
+window.note = A((cid) => api("POST", `/clarifications/${cid}/notes`, { type: val("ntype"), texte: val("nte") }));
+window.constat = A((cid) => api("POST", `/clarifications/${cid}/constat`, { motif: val("mc") }));
+window.cloture = A((cid) => api("POST", `/clarifications/${cid}/cloture`));
+
+async function ecranAdmin(eid) {
+  const d = await api("GET", `/espaces/${eid}/administration`), e = d.espace;
+  $("#app").innerHTML = `<h1>Administration</h1>
+    <h2>Membres</h2><div class="carte"><table><tr><th>Nom</th><th>E-mail</th><th>Animateur</th><th>Admin</th><th></th></tr>${d.membres.map((m) => `<tr><td>${h(m.nom)}</td><td>${h(m.email)}</td>
+      <td><input type="checkbox" style="width:auto" ${m.roles.includes("animateur") ? "checked" : ""} onchange="roles(${m.id},this.closest('tr'))"></td>
+      <td><input type="checkbox" style="width:auto" ${m.roles.includes("administrateur") ? "checked" : ""} onchange="roles(${m.id},this.closest('tr'))"></td>
+      <td><button class="petit sec" onclick="retirerMembre(${m.id})">Retirer</button></td></tr>`).join("")}</table>
+      <p class="doux">Prévoyez deux animateurs, pour qu'aucun ne traite une clarification qui le concerne.</p></div>
+    <h2>Inviter</h2><div class="carte"><label for="ie">Adresse e-mail</label><input id="ie" type="email"><label><input id="ia" type="checkbox" style="width:auto"> Animateur</label><br><button onclick="inviter(${eid})">Inviter</button></div>
+    <h2>Paramètres de l'espace</h2><div class="carte">
+      <label for="p_duree">Durée d'un tour (heures) — proposé : 168 (7 jours)</label><input id="p_duree" type="number" step="any" value="${e.duree_tour_h}">
+      <label for="p_quorum">Quorum de participation (% des membres) — proposé : 50</label><input id="p_quorum" type="number" step="any" value="${e.quorum_pct}">
+      <label for="p_dernier">Délai de dernier appel (heures) — proposé : 72</label><input id="p_dernier" type="number" step="any" value="${e.dernier_appel_h}">
+      <label for="p_soutiens">Soutiens nécessaires pour un frein « ressenti » — proposé : 2</label><input id="p_soutiens" type="number" value="${e.soutiens_ressenti}">
+      <label for="p_charte">Charte</label><textarea id="p_charte">${h(e.charte)}</textarea><button onclick="parametres(${eid})">Enregistrer</button></div>`;
+}
+window.roles = A(async (mid, tr) => { const c = tr.querySelectorAll("input[type=checkbox]"); const r = ["membre"]; if (c[0].checked) r.push("animateur"); if (c[1].checked) r.push("administrateur"); await api("PUT", `/espaces/${S.espace}/membres/${mid}/roles`, { roles: r }); S.moi = null; });
+window.retirerMembre = A((mid) => confirm("Retirer ce membre de l'espace ?") ? api("DELETE", `/espaces/${S.espace}/membres/${mid}`) : null);
+window.inviter = A((eid) => api("POST", `/espaces/${eid}/membres`, { email: val("ie"), roles: $("#ia").checked ? ["animateur"] : [] }));
+window.parametres = A((eid) => api("PUT", `/espaces/${eid}/parametres`, { duree_tour_h: Number(val("p_duree")), quorum_pct: Number(val("p_quorum")), dernier_appel_h: Number(val("p_dernier")), soutiens_ressenti: Number(val("p_soutiens")), charte: val("p_charte") }));
+
+function ecranCompte() {
+  $("#app").innerHTML = `<h1>Mon compte</h1><div class="carte"><label for="nm">Nom affiché</label><input id="nm" value="${h(S.moi.nom)}"><button onclick="renommer()">Enregistrer</button></div>
+    <div class="carte"><b>Mes données</b><p class="doux">Vous pouvez tout exporter, ou effacer votre compte : vos données personnelles sont supprimées, vos messages sont anonymisés et le journal garde la trace des événements.</p>
+    <button class="sec" onclick="exporter()">Exporter mes données</button> <button class="sec" onclick="effacer()">Effacer mon compte</button></div>`;
+}
+window.renommer = A(async () => { await api("PUT", "/moi", { nom: val("nm") }); S.moi = null; });
+window.exporter = () => agir(async () => { const d = await api("GET", "/moi/export"); const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(d, null, 2)], { type: "application/json" })); a.download = "mes-donnees.json"; a.click(); }, false);
+window.effacer = () => confirm("Effacer définitivement votre compte ?") && agir(async () => { await api("DELETE", "/moi"); deconnecter(); }, false);
+
+// ---------------------------------------------------------------- routage
+async function route() {
+  const hash = location.hash || "#/";
+  const [, a, b] = hash.match(/^#\/([^/]*)\/?(.*)$/) || [];
+  window.scrollTo(0, 0);
+  try {
+    if (a === "connexion" && b) return await ecranToken(b);
+    if (!S.session || a === "connexion") { $("#entete").innerHTML = `<a href="#/connexion">Plateforme Citoyenne Libre</a>`; return ecranConnexion(); }
+    await entete();
+    const n = Number(b);
+    if (a === "" ) return await ecranEspaces();
+    if (a === "espace") return await ecranAccueil(n);
+    if (a === "nouvelle") return ecranNouvelle(n);
+    if (a === "proposition") return await ecranProposition(n);
+    if (a === "journal") return await ecranJournal(n);
+    if (a === "animation") return await ecranAnimation(n);
+    if (a === "dossier") return await ecranDossier(n);
+    if (a === "admin") return await ecranAdmin(n);
+    if (a === "moi") return ecranCompte();
+    return await ecranEspaces();
+  } catch (e) { erreur(e); }
+}
+window.addEventListener("hashchange", route);
+route();
+</script>
+</body>
+</html>

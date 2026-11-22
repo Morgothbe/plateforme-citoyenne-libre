@@ -2,28 +2,76 @@
 
 Une plateforme citoyenne open source pour centraliser les réflexions et les décisions d'un groupe, avec une base simple et une modulation qui permet à chacun de créer ses propres espaces de réflexion et de prise de décision.
 
-> Statut : conception. Aucun code pour l'instant.
+> Statut : **v1 (pilote)** — le cœur du cycle fonctionne ; la licence reste à choisir.
 
 ## Principes
 
 - **Le vote donne la parole à la minorité, il ne tranche pas.** L'objectif est l'unanimité de ceux qui argumentent encore.
-- **Un refus n'est décompté qu'après une clarification complète** (humains et plusieurs IA). Elle est constatée, pas décidée, et toujours contestable.
-- **Frein d'urgence :** chacun a le droit d'exiger d'être entendu (danger imminent, argument, ressenti avec soutiens). Un abus a un coût.
-- **Niveaux de décision envisagés :** ajout à la majorité sans frein ; modification par un groupe tiré au sort ; retrait et fondamentaux à l'unanimité. L'escalade vers l'unanimité reste toujours possible.
-- **L'IA aide à comprendre** et fait l'état des lieux des positions et des arguments dans le temps. Elle ne cherche pas l'approbation et ne décide jamais.
+- **Un refus n'est décompté qu'après une clarification complète.** Elle est constatée, pas décidée, et toujours contestable.
+- **Frein d'urgence :** chacun a le droit d'exiger d'être entendu (danger imminent, argument, ressenti avec soutiens).
+- **L'IA n'intervient pas en v1.** Elle aidera plus tard à comprendre et à faire l'état des lieux ; elle ne décidera jamais.
 - **Cadre belge :** la plateforme porte la délibération ; l'organe statutaire (AG, conseil communal) pose l'acte juridique.
 
-## Pilote et périmètre v1
+## Ce que fait la v1
 
-Pilote : une association de 10 à 50 membres.
+| Fonction | Dans la v1 |
+|---|---|
+| Positionnement | D'accord / Pas d'accord / Pas encore décidé, modifiable à tout moment, par version du texte. Positions secrètes : chacun voit la répartition et la sienne. |
+| Parole à la minorité | Tours de 7 jours (réglable) : le camp qui compte le moins de participants a la parole ; en cas d'égalité, les opposants d'abord. Fin anticipée avec « J'ai dit l'essentiel ». |
+| Carte des arguments | Arguments signés par camp, réponses, ralliements ; sans réponse et contestés en tête ; regroupement fait par l'animateur avec l'accord des deux auteurs ; évolution dans le temps. |
+| Unanimité et dernier appel | Unanimité des participants décomptés + quorum, puis 72 h de dernier appel : opposition ou frein relancent un tour, sinon adoption ou rejet. |
+| Frein d'urgence | Trois types (danger imminent, argument, ressenti avec 2 soutiens). Remet la proposition en délibération, donne le premier tour à qui l'a tiré, suspend une décision déjà adoptée. |
+| Clarification et constat | Dossier tenu à la main par un animateur ; constat possible seulement après au moins une reformulation soumise à la personne ; contestable par un frein. |
+| Rôles | Membre, animateur, administrateur. Aucun ne décide à la place du groupe. Chaque acte d'animation est au journal. |
+| Journal | En ajout seul (interdit par la base elle-même de modifier ou supprimer). Les positions y figurent sans nom ni valeur. |
+| Données personnelles | Nom affiché et e-mail seulement ; export et effacement en un clic (messages anonymisés, trace conservée). |
+| Notifications | Par e-mail : parole, confirmation de position, dernier appel, frein tiré, fin de tour. |
+| API | Le site passe uniquement par l'API publique (OpenAPI sur `/docs`). Chaque refus renvoie la règle qui l'explique dans le champ `regle`. |
 
-Inclus dans la v1 : positionnement, parole à la minorité, carte des arguments, frein d'urgence. La clarification et le constat se font à la main.
+Hors v1 (voir la spécification) : niveaux de décision, tirage au sort, fédération, IA, eID/itsme, application installable.
 
-## Questions ouvertes
+## Lancer en local
 
-- Positions secrètes ou visibles (défaut proposé : secrètes)
-- Langage et équipe de développement
-- Association pilote
+Python 3.12 ou plus.
+
+```bash
+pip install -r requirements.txt
+PCL_DEV=1 uvicorn app.main:app --reload
+```
+
+Puis ouvrir http://localhost:8000. En mode développement (`PCL_DEV=1`), le lien de connexion s'affiche directement à l'écran au lieu d'être envoyé par e-mail ; la boîte d'envoi est lisible sur `/dev/courriels`. Ne jamais activer ce mode en production.
+
+Tests : `pytest`.
+
+### Configuration
+
+| Variable | Rôle | Défaut |
+|---|---|---|
+| `PCL_DB` | Chemin de la base SQLite | `pcl.sqlite3` |
+| `BASE_URL` | Adresse publique, utilisée dans les liens des e-mails | `http://localhost:8000` |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | Envoi réel des e-mails | non défini : e-mails mis en attente |
+
+Docker : `docker build -t pcl . && docker run -p 8000:8000 -v pcl-data:/data -e BASE_URL=https://… pcl`
+
+## Organisation du code
+
+- `app/rules.py` : règles pures du cycle (camps, unanimité, quorum), sans base de données.
+- `app/service.py` : toutes les règles métier, appliquées côté serveur, et le journal.
+- `app/main.py` : l'API.
+- `app/static/index.html` : le site, une page adaptée au téléphone qui n'utilise que l'API.
+- `tests/` : règles pures, scénarios complets (adoption, opposition, clarification, frein, version, effacement) et parcours par l'API.
+
+## Choix techniques de la v1
+
+Ces choix répondent à la question « qui développe, dans quel langage » et se changent facilement : l'API est documentée et les règles sont isolées.
+
+- Python, FastAPI, SQLite : un seul fichier de base, rien à installer, adapté à un groupe de 10 à 50 personnes. Le passage à PostgreSQL se fera au besoin de montée en charge.
+- Le journal est une table en ajout seul ; l'état courant est tenu à jour à côté dans des tables ordinaires, dans la même transaction. Les positions, elles, ne sont jamais modifiées : chaque changement ajoute une ligne.
+- Hébergement dans l'Union européenne, connexions chiffrées et sauvegardes sont à la charge de l'hébergeur choisi par l'association pilote.
+
+## Questions encore ouvertes
+
+Voir la section « Questions à trancher » de la spécification : quorum pour les membres silencieux, position « Je ne bloque pas », coût d'un frein abusif, regroupement dont un auteur ne répond pas. La v1 garde pour chacune le comportement le plus simple.
 
 ## Contribuer
 
